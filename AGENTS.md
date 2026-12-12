@@ -42,3 +42,7 @@ node verification/test_admin_ui_playwright.mjs
 Run `product_images_and_pricing_setup.sql` in the Supabase SQL editor. It adds the image columns, `updated_at`, and a trigger that refreshes `updated_at` on every product update.
 
 Required Vercel environment variables: `SUPABASE_URL`, `SUPABASE_KEY`, optional `SUPABASE_SERVICE_ROLE_KEY`, `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_URL_ENDPOINT`.
+
+## Deployment
+
+Vercel deploys the `main` branch. The GitHub repository must be public for the Vercel Git integration to read it.
