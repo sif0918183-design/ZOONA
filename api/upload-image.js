@@ -162,7 +162,11 @@ export default async function handler(req, res) {
       if (!publicUrl) {
         throw new Error('ImageKit response missing URL');
       }
-      return res.status(200).json({ url: publicUrl });
+      return res.status(200).json({
+        url: publicUrl,
+        fileId: ikData.fileId || null,
+        name: ikData.name || fileName
+      });
     } else {
       const errorText = await uploadRes.text();
       console.error('ImageKit upload failed:', uploadRes.status, errorText);

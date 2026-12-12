@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+// Load the ESM handler from a temp package that declares "type": "module".
+const root = mkdtempSync(join(tmpdir(), 'zoona-checkout-'));
+mkdirSync(join(root, 'api'), { recursive: true });
+mkdirSync(join(root, 'lib'), { recursive: true });
+writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
+copyFileSync('api/checkout.js', join(root, 'api', 'checkout.js'));
+copyFileSync('lib/allowed-origins.js', join(root, 'lib', 'allowed-origins.js'));
+
+process.env.SUPABASE_URL = 'https://example.supabase.co';
+process.env.SUPABASE_KEY = 'test-key';
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
+
+const { default: handler } = await import(pathToFileURL(join(root, 'api', 'checkout.js')).href);
+
+const KHARTOUM = { name: 'الخرطوم', type: 'cod', price: 20 };
+let products = [];
+let coupons = [];
+let insertedOrder = null;
+let insertedOrderProducts = null;
+
+function jsonResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body)
+  };
+}
+
+global.fetch = async (url, options = {}) => {
+  const href = String(url);
+  const method = (options.method || 'GET').toUpperCase();
+
+  if (href.includes('/rest/v1/products?id=in.(')) {
+    return jsonResponse(products);
+  }
+  if (href.includes('/rest/v1/coupons?code=eq.')) {
+    return jsonResponse(coupons);
+  }
+  if (href.endsWith('/rest/v1/orders') && method === 'POST') {
+    insertedOrder = JSON.parse(options.body)[0];
+    return jsonResponse([insertedOrder], 201);
+  }
+  if (href.endsWith('/rest/v1/order_products') && method === 'POST') {
+    insertedOrderProducts = JSON.parse(options.body);
+    return jsonResponse({}, 201);
+  }
+  if (href.includes('/rest/v1/orders?order_id=eq.') && method === 'DELETE') {
+    return jsonResponse({});
+  }
+  throw new Error(`Unexpected fetch: ${method} ${href}`);
+};
+
+function makeRes() {
+  const res = {
+    statusCode: 200,
+    headers: {},
+    body: undefined,
+    setHeader(key, value) { this.headers[key.toLowerCase()] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(data) { this.body = data; return this; },
+    send(data) { this.body = data; return this; },
+    end() { return this; }
+  };
+  return res;
+}
+
+async function call(body) {
+  const req = {
+    method: 'POST',
+    headers: { origin: 'https://zoonasd.com' },
+    query: {},
+    body
+  };
+  const res = makeRes();
+  await handler(req, res);
+  return res;
+}
+
+function baseBody(overrides = {}) {
+  return {
+    name: 'أحمد',
+    phone: '0912345678',
+    address: 'الخرطوم',
+    items: [{ product_id: 1, quantity: 2 }],
+    warehouse_selections: [{ warehouse: 'الخرطوم', city: 'الخرطوم', type: 'cod' }],
+    ...overrides
+  };
+}
+
+function reset() {
+  insertedOrder = null;
+  insertedOrderProducts = null;
+  coupons = [];
+  products = [{
+    id: 1,
+    name: 'منتج تجريبي',
+    price: 100,
+    is_out_of_stock: false,
+    is_hidden: false,
+    warehouse: 'الخرطوم',
+    delivery_cities: [KHARTOUM]
+  }];
+}
+
+// 1) Out-of-stock product is rejected.
+reset();
+products[0].is_out_of_stock = true;
+let res = await call(baseBody());
+assert.equal(res.statusCode, 409);
+assert.equal(res.body.error, 'OUT_OF_STOCK');
+
+// 2) A changed price returns a quote instead of creating an order.
+reset();
+products[0].price = 150;
+res = await call(baseBody({ expected_total: 120, expected_items: [{ product_id: 1, price: 100 }] }));
+assert.equal(res.statusCode, 409);
+assert.equal(res.body.error, 'PRICE_CHANGED');
+assert.equal(res.body.quote.total_amount, 320);
+assert.equal(res.body.quote.items[0].price, 150);
+assert.equal(insertedOrder, null);
+
+// 3) Successful order uses DB price, not the client price.
+reset();
+products[0].price = 150;
+res = await call(baseBody({
+  items: [{ product_id: 1, quantity: 2, price: 1 }],
+  expected_total: 320,
+  expected_items: [{ product_id: 1, price: 150 }]
+}));
+assert.equal(res.statusCode, 200);
+assert.equal(res.body.success, true);
+assert.match(res.body.order_id, /^ZOONA-/);
+assert.equal(res.body.total_amount, 320);
+assert.equal(res.body.items[0].price, 150);
+assert.equal(insertedOrder.total_amount, 320);
+assert.equal(insertedOrderProducts.length, 1);
+assert.equal(insertedOrderProducts[0].price, 150);
+
+// 4) Hidden products remain orderable.
+reset();
+products[0].is_hidden = true;
+res = await call(baseBody({ expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
+assert.equal(res.statusCode, 200);
+assert.equal(res.body.success, true);
+
+// 5) Invalid coupon is rejected server-side.
+reset();
+res = await call(baseBody({ coupon_code: 'BAD', expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
+assert.equal(res.statusCode, 400);
+assert.equal(res.body.error, 'INVALID_COUPON');
+
+// 6) Valid coupon is applied server-side.
+reset();
+coupons = [{ code: 'SAVE10', discount_percent: 10 }];
+res = await call(baseBody({
+  coupon_code: 'save10',
+  expected_total: 198,
+  expected_items: [{ product_id: 1, price: 100 }]
+}));
+assert.equal(res.statusCode, 200);
+assert.equal(res.body.discount_amount, 22);
+assert.equal(res.body.total_amount, 198);
+assert.equal(res.body.coupon.code, 'SAVE10');
+
+// 7) Missing delivery city is rejected.
+reset();
+res = await call(baseBody({ warehouse_selections: [] }));
+assert.equal(res.statusCode, 400);
+assert.equal(res.body.error, 'MISSING_DELIVERY_CITY');
+
+console.log('checkout endpoint tests passed');

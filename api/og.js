@@ -79,7 +79,7 @@ async function getProducts() {
     return productsCache;
   }
   try {
-    const fetchUrl = `${url}/rest/v1/products?select=id,name,category,image,description,price,is_out_of_stock&order=id.desc`;
+    const fetchUrl = `${url}/rest/v1/products?select=id,name,category,image,additional_images,description,price,is_out_of_stock&order=id.desc`;
     const res = await fetch(fetchUrl, {
       headers: {
         'apikey': key,
@@ -141,14 +141,19 @@ export default async function handler(req, res) {
     if (product) {
       title = `${product.name} | متجر زونا السودان`;
       description = product.description ? product.description.substring(0, 160).replace(/\n/g, ' ') : description;
-      image = product.image;
+
+      const extras = Array.isArray(product.additional_images)
+        ? product.additional_images.map((item) => (typeof item === 'string' ? item : item && item.url)).filter(Boolean)
+        : [];
+      const productImages = [...new Set([product.image, ...extras].filter(Boolean))];
+      image = productImages[0] || image;
 
       // JSON-LD Product Schema
       jsonLd = {
         "@context": "https://schema.org/",
         "@type": "Product",
         "name": product.name,
-        "image": [product.image],
+        "image": productImages,
         "description": product.description,
         "sku": `ZOONA-${product.id}`,
         "offers": {

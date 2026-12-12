@@ -1,0 +1,393 @@
+/**
+ * Vercel API: /api/checkout
+ * Server-authoritative order creation:
+ *  - reads product prices/stock from Supabase (never trusts browser prices)
+ *  - validates out-of-stock products
+ *  - validates delivery city + shipping price
+ *  - validates coupons server-side
+ *  - writes orders + order_products
+ */
+import { isAllowedOrigin, setCorsHeaders } from '../lib/allowed-origins.js';
+
+const MAX_ITEMS = 50;
+const MAX_QTY_PER_ITEM = 99;
+
+function generateOrderId() {
+  const random = Math.random().toString(36).slice(2, 8).toUpperCase();
+  return `ZOONA-${Date.now()}-${random}`;
+}
+
+function toInt(value) {
+  const n = Number(value);
+  return Number.isInteger(n) ? n : null;
+}
+
+function toMoney(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function normalizeDeliveryCities(value) {
+  let list = value;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch { list = []; }
+  }
+  return Array.isArray(list) ? list : [];
+}
+
+function isOutOfStock(value) {
+  return value === true || value === 1 || value === '1' || String(value).toLowerCase() === 'true';
+}
+
+export default async function handler(req, res) {
+  const origin = req.headers.origin || req.headers.referer || '';
+  if (!isAllowedOrigin(origin)) {
+    return res.status(403).json({ error: 'Access denied. Invalid origin.' });
+  }
+
+  setCorsHeaders(req, res);
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', ['POST']);
+    return res.status(405).json({ error: `Method ${req.method} Not Allowed` });
+  }
+
+  const SUPABASE_URL = process.env.SUPABASE_URL;
+  const SUPABASE_KEY = process.env.SUPABASE_KEY;
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const dbKey = SERVICE_KEY || SUPABASE_KEY;
+
+  if (!SUPABASE_URL || !dbKey) {
+    return res.status(500).json({ error: 'Server configuration error' });
+  }
+
+  let body = req.body;
+  if (typeof body === 'string') {
+    try { body = JSON.parse(body); } catch { return res.status(400).json({ error: 'Invalid JSON body' }); }
+  }
+  body = body || {};
+
+  const name = String(body.name || '').trim();
+  const phone = String(body.phone || '').trim();
+  const address = String(body.address || '').trim();
+  const items = Array.isArray(body.items) ? body.items : [];
+  const selections = Array.isArray(body.warehouse_selections) ? body.warehouse_selections : [];
+
+  if (!name || !phone || !address) {
+    return res.status(400).json({ error: 'MISSING_CUSTOMER_DATA', message: 'الاسم ورقم الهاتف والعنوان مطلوبة' });
+  }
+  if (items.length === 0) {
+    return res.status(400).json({ error: 'EMPTY_CART', message: 'السلة فارغة' });
+  }
+  if (items.length > MAX_ITEMS) {
+    return res.status(400).json({ error: 'TOO_MANY_ITEMS', message: 'عدد المنتجات كبير جداً' });
+  }
+
+  // Merge duplicate product ids and validate quantities.
+  const quantities = new Map();
+  for (const item of items) {
+    const productId = toInt(item && (item.product_id ?? item.id));
+    const quantity = toInt(item && item.quantity);
+    if (!productId || productId <= 0) {
+      return res.status(400).json({ error: 'INVALID_ITEM', message: 'معرّف منتج غير صالح' });
+    }
+    if (!quantity || quantity <= 0 || quantity > MAX_QTY_PER_ITEM) {
+      return res.status(400).json({ error: 'INVALID_QUANTITY', message: 'كمية غير صالحة' });
+    }
+    quantities.set(productId, (quantities.get(productId) || 0) + quantity);
+  }
+
+  const productIds = [...quantities.keys()];
+  const productsUrl =
+    `${SUPABASE_URL}/rest/v1/products?id=in.(${productIds.join(',')})` +
+    `&select=id,name,price,old_price,discount,is_out_of_stock,warehouse,delivery_cities`;
+
+  let products;
+  try {
+    const productsRes = await fetch(productsUrl, {
+      headers: { apikey: dbKey, Authorization: `Bearer ${dbKey}` }
+    });
+    if (!productsRes.ok) {
+      const text = await productsRes.text().catch(() => '');
+      console.error('[Checkout] Products fetch failed:', productsRes.status, text);
+      return res.status(500).json({ error: 'Failed to load products' });
+    }
+    products = await productsRes.json();
+  } catch (e) {
+    console.error('[Checkout] Products fetch error:', e.message);
+    return res.status(500).json({ error: 'Failed to load products' });
+  }
+
+  const productMap = new Map((Array.isArray(products) ? products : []).map((p) => [Number(p.id), p]));
+
+  const orderItems = [];
+  const warehouseGroups = new Map();
+
+  for (const [productId, quantity] of quantities) {
+    const product = productMap.get(productId);
+    if (!product) {
+      return res.status(409).json({
+        error: 'PRODUCT_NOT_FOUND',
+        message: 'أحد المنتجات لم يعد متاحاً',
+        product_id: productId
+      });
+    }
+    if (isOutOfStock(product.is_out_of_stock)) {
+      return res.status(409).json({
+        error: 'OUT_OF_STOCK',
+        message: `نفدت كمية المنتج: ${product.name}`,
+        product_id: productId,
+        product_name: product.name
+      });
+    }
+
+    const price = toMoney(product.price);
+    const warehouse = product.warehouse || 'الخرطوم';
+    orderItems.push({
+      product_id: productId,
+      product_name: product.name,
+      quantity,
+      price,
+      warehouse
+    });
+
+    if (!warehouseGroups.has(warehouse)) {
+      warehouseGroups.set(warehouse, { items: [], cities: [] });
+    }
+    const group = warehouseGroups.get(warehouse);
+    group.items.push({ productId, quantity, price });
+
+    for (const city of normalizeDeliveryCities(product.delivery_cities)) {
+      if (!city || !city.name) continue;
+      const exists = group.cities.some((c) => c.name === city.name && c.type === city.type);
+      if (!exists) {
+        group.cities.push({ name: city.name, type: city.type, price: toMoney(city.price) });
+      }
+    }
+  }
+
+  let subtotal = 0;
+  let shippingTotal = 0;
+  const selectedCities = [];
+
+  for (const [warehouseName, group] of warehouseGroups) {
+    subtotal += group.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+    const selection = selections.find((s) => s && s.warehouse === warehouseName);
+    if (!selection || !selection.city) {
+      return res.status(400).json({
+        error: 'MISSING_DELIVERY_CITY',
+        message: `يرجى اختيار مدينة التوصيل لمستودع ${warehouseName}`,
+        warehouse: warehouseName
+      });
+    }
+
+    const city =
+      group.cities.find((c) => c.name === selection.city && c.type === selection.type) ||
+      group.cities.find((c) => c.name === selection.city);
+
+    if (!city) {
+      return res.status(400).json({
+        error: 'INVALID_DELIVERY_CITY',
+        message: `مدينة التوصيل غير متاحة لمستودع ${warehouseName}`,
+        warehouse: warehouseName
+      });
+    }
+
+    shippingTotal += city.price;
+    selectedCities.push({
+      warehouse: warehouseName,
+      city: city.name,
+      type: city.type,
+      shipping: city.price
+    });
+  }
+
+  // Coupon validation is always server-side.
+  let couponCode = body.coupon_code ? String(body.coupon_code).trim().toUpperCase() : null;
+  let appliedCoupon = null;
+  let discountAmount = 0;
+
+  if (couponCode) {
+    try {
+      const couponUrl =
+        `${SUPABASE_URL}/rest/v1/coupons?code=eq.${encodeURIComponent(couponCode)}` +
+        `&is_active=eq.true&select=code,discount_percent`;
+      const couponRes = await fetch(couponUrl, {
+        headers: { apikey: dbKey, Authorization: `Bearer ${dbKey}` }
+      });
+
+      if (couponRes.ok) {
+        const coupons = await couponRes.json();
+        const coupon = Array.isArray(coupons) ? coupons[0] : null;
+        const percent = coupon ? Number(coupon.discount_percent) : NaN;
+        if (coupon && Number.isFinite(percent) && percent > 0 && percent <= 100) {
+          appliedCoupon = { code: coupon.code, discount_percent: percent };
+        }
+      }
+    } catch (e) {
+      console.error('[Checkout] Coupon check error:', e.message);
+    }
+
+    if (!appliedCoupon) {
+      return res.status(400).json({ error: 'INVALID_COUPON', message: 'كود الكوبون غير صالح أو غير مفعّل' });
+    }
+  }
+
+  const originalTotal = subtotal + shippingTotal;
+  if (appliedCoupon) {
+    discountAmount = Math.round(originalTotal * (appliedCoupon.discount_percent / 100));
+  }
+  const totalAmount = Math.max(0, originalTotal - discountAmount);
+
+  const allCod = selectedCities.every((c) => c.type === 'cod');
+  const allPrepaid = selectedCities.every((c) => c.type === 'prepaid');
+  const cityType = allCod ? 'cod' : (allPrepaid ? 'prepaid' : 'mixed');
+  const paymentType = allCod ? 'دفع عند الاستلام' : (allPrepaid ? 'دفع مقدم' : 'مختلط');
+
+  const quote = {
+    items: orderItems,
+    subtotal,
+    shipping_cost: shippingTotal,
+    discount_amount: discountAmount,
+    original_total: originalTotal,
+    total_amount: totalAmount,
+    coupon: appliedCoupon,
+    warehouse_selections: selectedCities,
+    payment_type: paymentType,
+    city_type: cityType
+  };
+
+  // If the browser sends its displayed prices/total, compare and ask it to confirm changes.
+  if (!body.confirm_price_change) {
+    const expectedTotal = body.expected_total !== undefined ? toMoney(body.expected_total) : null;
+    const expectedItems = Array.isArray(body.expected_items) ? body.expected_items : null;
+
+    let priceChanged = expectedTotal !== null && Math.abs(expectedTotal - totalAmount) > 0.5;
+
+    if (!priceChanged && expectedItems) {
+      for (const expected of expectedItems) {
+        const productId = toInt(expected && (expected.product_id ?? expected.id));
+        if (!productId) continue;
+        const current = orderItems.find((item) => item.product_id === productId);
+        if (!current) { priceChanged = true; break; }
+        if (Math.abs(toMoney(expected.price) - current.price) > 0.5) { priceChanged = true; break; }
+      }
+    }
+
+    if (priceChanged) {
+      return res.status(409).json({
+        error: 'PRICE_CHANGED',
+        message: 'تم تحديث أسعار بعض المنتجات. يرجى مراجعة الإجمالي الجديد قبل التأكيد.',
+        quote
+      });
+    }
+  }
+
+  const orderId = generateOrderId();
+  const now = new Date().toISOString();
+  const location = body.location && typeof body.location === 'object' ? body.location : {};
+
+  const orderPayload = {
+    order_id: orderId,
+    user_id: body.user_id || null,
+    name,
+    phone,
+    phone2: body.phone2 || null,
+    city: selectedCities.map((c) => c.city).join('، '),
+    city_type: cityType,
+    shipping_cost: shippingTotal,
+    total_amount: totalAmount,
+    original_total: originalTotal,
+    coupon_code: appliedCoupon ? appliedCoupon.code : null,
+    discount_amount: discountAmount,
+    address,
+    location_lat: location.lat || null,
+    location_lng: location.lng || null,
+    location_link: location.link || null,
+    payment_type: paymentType,
+    affiliate_id: body.affiliate_id || 'direct',
+    status: 'new',
+    created_at: now,
+    updated_at: now
+  };
+
+  const sbHeaders = {
+    apikey: dbKey,
+    Authorization: `Bearer ${dbKey}`,
+    'Content-Type': 'application/json'
+  };
+
+  async function insertOrder(payload) {
+    return fetch(`${SUPABASE_URL}/rest/v1/orders`, {
+      method: 'POST',
+      headers: { ...sbHeaders, Prefer: 'return=representation' },
+      body: JSON.stringify([payload])
+    });
+  }
+
+  let orderRes = await insertOrder(orderPayload);
+  if (!orderRes.ok) {
+    const errorText = await orderRes.text().catch(() => '');
+    // Older databases may not have the coupon columns yet.
+    if (/coupon_code|discount_amount|original_total|column/i.test(errorText)) {
+      const fallback = { ...orderPayload };
+      delete fallback.coupon_code;
+      delete fallback.discount_amount;
+      delete fallback.original_total;
+      orderRes = await insertOrder(fallback);
+      if (!orderRes.ok) {
+        const finalText = await orderRes.text().catch(() => '');
+        console.error('[Checkout] Order insert failed:', orderRes.status, finalText);
+        return res.status(500).json({ error: 'Failed to create order' });
+      }
+    } else {
+      console.error('[Checkout] Order insert failed:', orderRes.status, errorText);
+      return res.status(500).json({ error: 'Failed to create order' });
+    }
+  }
+
+  const orderProducts = orderItems.map((item) => ({
+    order_id: orderId,
+    product_id: item.product_id,
+    product_name: item.product_name,
+    quantity: item.quantity,
+    price: item.price,
+    warehouse: item.warehouse,
+    created_at: now
+  }));
+
+  try {
+    const orderProductsRes = await fetch(`${SUPABASE_URL}/rest/v1/order_products`, {
+      method: 'POST',
+      headers: { ...sbHeaders, Prefer: 'return=minimal' },
+      body: JSON.stringify(orderProducts)
+    });
+
+    if (!orderProductsRes.ok) {
+      const text = await orderProductsRes.text().catch(() => '');
+      console.error('[Checkout] Order products insert failed:', orderProductsRes.status, text);
+      // Roll back the order so we never leave an empty order behind.
+      await fetch(`${SUPABASE_URL}/rest/v1/orders?order_id=eq.${encodeURIComponent(orderId)}`, {
+        method: 'DELETE',
+        headers: sbHeaders
+      }).catch(() => {});
+      return res.status(500).json({ error: 'Failed to create order items' });
+    }
+  } catch (e) {
+    console.error('[Checkout] Order products insert error:', e.message);
+    await fetch(`${SUPABASE_URL}/rest/v1/orders?order_id=eq.${encodeURIComponent(orderId)}`, {
+      method: 'DELETE',
+      headers: sbHeaders
+    }).catch(() => {});
+    return res.status(500).json({ error: 'Failed to create order items' });
+  }
+
+  return res.status(200).json({
+    success: true,
+    order_id: orderId,
+    ...quote
+  });
+}

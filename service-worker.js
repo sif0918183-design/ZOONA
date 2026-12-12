@@ -20,8 +20,8 @@ const messaging = firebase.messaging();
 // =================================================================
 // 2️⃣ PWA Caching
 // =================================================================
-const CACHE_NAME = 'zoona-store-cache-v2.0.1';
-const API_CACHE_NAME = 'zoona-store-api-cache-v2.0.0';
+const CACHE_NAME = 'zoona-store-cache-v2.1.0';
+const API_CACHE_NAME = 'zoona-store-api-cache-v2.1.0';
 const IMAGE_CACHE_NAME = 'zoona-store-images-cache-v2.0.0';
 const OFFLINE_FALLBACK_URL = '/p/offline.html';
 
@@ -68,10 +68,15 @@ self.addEventListener('fetch', event => {
 
   // 1. API Requests: Network-First
   if (url.pathname.includes('/api/')) {
+    // Prices and checkout must never be served from the service-worker cache.
+    if (url.pathname.startsWith('/api/prices') || url.pathname.startsWith('/api/checkout')) {
+      return;
+    }
     event.respondWith(
       fetch(event.request)
         .then(networkResponse => {
-          if (networkResponse && networkResponse.ok) {
+          const cacheControl = networkResponse.headers.get('Cache-Control') || '';
+          if (networkResponse && networkResponse.ok && !cacheControl.includes('no-store')) {
             const responseClone = networkResponse.clone();
             caches.open(API_CACHE_NAME).then(cache => cache.put(event.request, responseClone));
           }

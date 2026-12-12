@@ -2,6 +2,101 @@
  * Vercel API: /api/admin-products
  * يقوم بالعمليات على المنتجات (CRUD) في Supabase مع إخفاء المفاتيح عن المتصفح.
  */
+import { collectImageRefs, deleteImageKitFile } from '../lib/imagekit.js';
+
+const MAX_PRODUCT_IMAGES = 8;
+
+function sanitizeImageUrl(value) {
+  if (value === undefined || value === null) return null;
+  const url = String(value).trim();
+  if (!url) return null;
+  if (url.startsWith('/')) return url.slice(0, 2000);
+  if (/^https?:\/\//i.test(url)) return url.slice(0, 2000);
+  return null;
+}
+
+function sanitizeFileId(value) {
+  if (value === undefined || value === null) return null;
+  const id = String(value).trim();
+  return id ? id.slice(0, 200) : null;
+}
+
+function normalizeAdditionalImages(value) {
+  let list = value;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch { list = []; }
+  }
+  if (!Array.isArray(list)) return [];
+
+  const result = [];
+  const seen = new Set();
+  for (const item of list) {
+    const url = sanitizeImageUrl(typeof item === 'string' ? item : item && item.url);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    result.push({
+      url,
+      fileId: sanitizeFileId(typeof item === 'object' && item ? item.fileId : null)
+    });
+    if (result.length >= MAX_PRODUCT_IMAGES) break;
+  }
+  return result;
+}
+
+function sanitizeImageFields(bodyData) {
+  if (!bodyData || typeof bodyData !== 'object') return bodyData;
+
+  if (bodyData.image !== undefined) {
+    bodyData.image = sanitizeImageUrl(bodyData.image);
+  }
+  if (bodyData.image_file_id !== undefined) {
+    bodyData.image_file_id = sanitizeFileId(bodyData.image_file_id);
+  }
+  if (bodyData.additional_images !== undefined) {
+    bodyData.additional_images = normalizeAdditionalImages(bodyData.additional_images);
+  }
+
+  if (Array.isArray(bodyData.additional_images)) {
+    const primary = bodyData.image ? sanitizeImageUrl(bodyData.image) : null;
+    const maxExtras = primary ? MAX_PRODUCT_IMAGES - 1 : MAX_PRODUCT_IMAGES;
+    bodyData.additional_images = bodyData.additional_images
+      .filter((item) => item.url !== primary)
+      .slice(0, maxExtras);
+  }
+
+  return bodyData;
+}
+
+async function fetchProductImages(baseUrl, id, dbKey) {
+  const url = `${baseUrl}?id=eq.${encodeURIComponent(id)}&select=image,image_file_id,additional_images`;
+  const response = await fetch(url, {
+    headers: { apikey: dbKey, Authorization: `Bearer ${dbKey}` }
+  });
+  if (!response.ok) return null;
+  const rows = await response.json();
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+function removedImageRefs(oldProduct, newBody) {
+  if (!oldProduct) return [];
+  const oldRefs = collectImageRefs(oldProduct);
+  if (!newBody || typeof newBody !== 'object') return [];
+
+  const newRefs = collectImageRefs({
+    image: newBody.image !== undefined ? newBody.image : oldProduct.image,
+    image_file_id: newBody.image_file_id !== undefined ? newBody.image_file_id : oldProduct.image_file_id,
+    additional_images: newBody.additional_images !== undefined ? newBody.additional_images : oldProduct.additional_images
+  });
+
+  const newUrls = new Set(newRefs.map((ref) => ref.url));
+  const newIds = new Set(newRefs.map((ref) => ref.fileId).filter(Boolean));
+  return oldRefs.filter((ref) => !newUrls.has(ref.url) && !(ref.fileId && newIds.has(ref.fileId)));
+}
+
+async function deleteImageRefs(refs) {
+  if (!refs || refs.length === 0) return;
+  await Promise.allSettled(refs.map((ref) => deleteImageKitFile(ref)));
+}
 
 export default async function handler(req, res) {
   // 1. التحقق من النطاق
@@ -123,31 +218,40 @@ export default async function handler(req, res) {
       }
     };
 
+    let bodyData = null;
+    let oldProduct = null;
+
     if (req.method === 'GET') {
-      fetchUrl = id ? `${baseUrl}?id=eq.${id}&select=*` : `${baseUrl}?select=*&order=id.desc`;
-    } 
+      fetchUrl = id
+        ? `${baseUrl}?id=eq.${encodeURIComponent(id)}&select=*`
+        : `${baseUrl}?select=*&order=id.desc`;
+    }
     else if (req.method === 'POST') {
       fetchUrl = baseUrl;
-      let bodyData = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+      bodyData = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
       if (bodyData && typeof bodyData === 'object') {
         delete bodyData.adminPassword;
         delete bodyData.action;
+        sanitizeImageFields(bodyData);
       }
       fetchOptions.body = JSON.stringify(bodyData);
-    } 
+    }
     else if (req.method === 'PATCH') {
       if (!id) return res.status(400).json({ error: 'Product ID is required' });
-      fetchUrl = `${baseUrl}?id=eq.${id}`;
-      let bodyData = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+      fetchUrl = `${baseUrl}?id=eq.${encodeURIComponent(id)}`;
+      oldProduct = await fetchProductImages(baseUrl, id, dbKey);
+      bodyData = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
       if (bodyData && typeof bodyData === 'object') {
         delete bodyData.adminPassword;
         delete bodyData.action;
+        sanitizeImageFields(bodyData);
       }
       fetchOptions.body = JSON.stringify({ ...bodyData, updated_at: new Date().toISOString() });
-    } 
+    }
     else if (req.method === 'DELETE') {
       if (!id) return res.status(400).json({ error: 'Product ID is required' });
-      fetchUrl = `${baseUrl}?id=eq.${id}`;
+      fetchUrl = `${baseUrl}?id=eq.${encodeURIComponent(id)}`;
+      oldProduct = await fetchProductImages(baseUrl, id, dbKey);
     }
 
     const response = await fetch(fetchUrl, fetchOptions);
@@ -155,6 +259,14 @@ export default async function handler(req, res) {
       const errorText = await response.text();
       console.error(`[Admin-Products] Supabase ${req.method} failed:`, response.status, errorText);
       throw new Error(`Supabase error: ${response.status} - ${errorText}`);
+    }
+
+    // Delete images that are no longer attached to the product (best effort).
+    const removed = req.method === 'DELETE'
+      ? collectImageRefs(oldProduct || {})
+      : removedImageRefs(oldProduct, bodyData);
+    if (removed.length > 0) {
+      await deleteImageRefs(removed);
     }
 
     if (response.status === 204) return res.status(204).end();

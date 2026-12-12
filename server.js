@@ -92,9 +92,50 @@ const server = http.createServer(async (req, res) => {
   // API: Products CRUD
   // ═══════════════════════════════════════════
 
-  // GET /api/products — list all
+  // GET /api/products — list all (supports ?id= and ?ids=)
   if (urlPath === '/api/products' && method === 'GET') {
-    return sendJSON(res, 200, readProducts());
+    let products = readProducts();
+    const id = urlObj.searchParams.get('id');
+    const ids = urlObj.searchParams.get('ids');
+    if (ids) {
+      const wanted = new Set(ids.split(',').map(v => Number(v.trim())).filter(Boolean));
+      products = products.filter(p => wanted.has(Number(p.id)));
+    } else if (id) {
+      products = products.filter(p => Number(p.id) === Number(id));
+    }
+    return sendJSON(res, 200, products);
+  }
+
+  // GET /api/prices — always-fresh price feed for local development
+  if (urlPath === '/api/prices' && method === 'GET') {
+    const ids = urlObj.searchParams.get('ids');
+    let products = readProducts();
+    if (ids) {
+      const wanted = new Set(ids.split(',').map(v => Number(v.trim())).filter(Boolean));
+      products = products.filter(p => wanted.has(Number(p.id)));
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return sendJSON(res, 200, products.map(p => ({
+      id: p.id,
+      price: p.price,
+      old_price: p.oldPrice || p.old_price || null,
+      discount: p.discount || null,
+      is_out_of_stock: Boolean(p.is_out_of_stock),
+      updated_at: p.updated_at || null
+    })));
+  }
+
+  // POST /api/checkout — server-authoritative checkout is only available on Vercel/Supabase
+  if (urlPath === '/api/checkout' && method === 'POST') {
+    return sendJSON(res, 501, {
+      error: 'CHECKOUT_REQUIRES_SUPABASE',
+      message: 'Checkout is available on the deployed Vercel app with Supabase configured.'
+    });
+  }
+
+  // POST /api/delete-image — no ImageKit in local dev
+  if (urlPath === '/api/delete-image' && method === 'POST') {
+    return sendJSON(res, 200, { success: true, deleted: false, reason: 'local_dev' });
   }
 
   // POST /api/products — create product
@@ -109,6 +150,8 @@ const server = http.createServer(async (req, res) => {
       oldPrice: body.oldPrice ? Number(body.oldPrice) : null,
       discount: body.discount ? Number(body.discount) : null,
       image: body.image || '',
+      image_file_id: body.image_file_id || null,
+      additional_images: Array.isArray(body.additional_images) ? body.additional_images : [],
       category: body.category || 'عام',
       description: body.description || '',
       warehouse: body.warehouse || 'الخرطوم',
@@ -135,6 +178,8 @@ const server = http.createServer(async (req, res) => {
       oldPrice: body.oldPrice !== undefined ? (body.oldPrice ? Number(body.oldPrice) : null) : products[idx].oldPrice,
       discount: body.discount !== undefined ? (body.discount ? Number(body.discount) : null) : products[idx].discount,
       image: body.image ?? products[idx].image,
+      image_file_id: body.image_file_id ?? products[idx].image_file_id ?? null,
+      additional_images: body.additional_images ?? products[idx].additional_images ?? [],
       category: body.category ?? products[idx].category,
       description: body.description ?? products[idx].description,
       warehouse: body.warehouse ?? products[idx].warehouse,
@@ -236,7 +281,7 @@ const server = http.createServer(async (req, res) => {
             publicUrl = `${endpoint}${ikData.filePath}`;
           }
           if (!publicUrl) throw new Error('ImageKit response missing URL');
-          return sendJSON(res, 200, { url: publicUrl });
+          return sendJSON(res, 200, { url: publicUrl, fileId: ikData.fileId || null });
         } else {
           const errorText = await uploadRes.text();
           console.error('ImageKit upload failed:', uploadRes.status, errorText);
@@ -249,7 +294,7 @@ const server = http.createServer(async (req, res) => {
       const filePath = path.join(PRODUCTS_IMAGES_DIR, fileName);
 
       fs.writeFileSync(filePath, fileData);
-      return sendJSON(res, 200, { url: `/assets/products/${fileName}` });
+      return sendJSON(res, 200, { url: `/assets/products/${fileName}`, fileId: null });
     } catch (e) {
       console.error('Upload error:', e);
       return sendJSON(res, 500, { error: 'Upload failed: ' + e.message });

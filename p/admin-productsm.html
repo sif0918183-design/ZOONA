@@ -175,6 +175,16 @@ textarea.form-control{resize:vertical;min-height:80px}
   font-size:13px;font-weight:700;cursor:pointer;background:#fff;color:var(--sub);transition:.2s;
 }
 .img-tab.active{border-color:var(--red);color:var(--red);background:var(--red-light)}
+.img-gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.img-gallery-item{position:relative;border:2px solid var(--border);border-radius:10px;overflow:hidden;background:#fafafa;aspect-ratio:1/1}
+.img-gallery-item.primary{border-color:var(--red);box-shadow:0 0 0 2px rgba(211,47,47,.12)}
+.img-gallery-item img{width:100%;height:100%;object-fit:cover;display:block}
+.img-gallery-item .primary-badge{position:absolute;top:4px;right:4px;background:var(--red);color:#fff;font-size:9px;font-weight:800;padding:2px 5px;border-radius:5px;z-index:2}
+.img-gallery-actions{position:absolute;inset:auto 0 0 0;display:flex;gap:2px;background:rgba(0,0,0,.58);padding:3px}
+.img-gallery-actions button{flex:1;border:none;background:transparent;color:#fff;font-size:11px;padding:4px 2px;cursor:pointer;border-radius:4px;line-height:1}
+.img-gallery-actions button:hover{background:rgba(255,255,255,.22)}
+.img-gallery-empty{grid-column:1/-1;text-align:center;color:#aaa;font-size:12px;padding:14px;border:1px dashed #ddd;border-radius:10px}
+
 
 /* Submit */
 .modal-submit{
@@ -610,32 +620,34 @@ textarea.form-control{resize:vertical;min-height:80px}
           </div>
         </div>
       </div>
-<!-- Image -->
+<!-- Images -->
       <div class="form-group">
-        <label class="form-label">صورة المنتج</label>
+        <label class="form-label">صور المنتج <span style="font-size:11px;color:#888;font-weight:500">(حتى 8 صور - 5MB لكل صورة)</span></label>
         <div class="img-method-tabs">
-          <button type="button" class="img-tab active" id="tabUpload" onclick="switchImgTab('upload')"><i class="fas fa-upload"></i> رفع صورة</button>
-          <button type="button" class="img-tab" id="tabUrl" onclick="switchImgTab('url')"><i class="fas fa-link"></i> رابط URL</button>
+          <button type="button" class="img-tab active" id="tabUpload" onclick="switchImgTab('upload')"><i class="fas fa-upload"></i> رفع صور</button>
+          <button type="button" class="img-tab" id="tabUrl" onclick="switchImgTab('url')"><i class="fas fa-link"></i> إضافة رابط</button>
         </div>
 
         <!-- Upload -->
         <div id="imgUploadArea">
           <div class="img-upload-wrap" id="uploadWrap" ondragover="this.classList.add('drag');event.preventDefault()" ondragleave="this.classList.remove('drag')" ondrop="handleDrop(event)">
-            <input type="file" id="imgFile" accept="image/*" onchange="previewFile(this)">
+            <input type="file" id="imgFile" accept="image/*" multiple onchange="previewFile(this)">
             <div class="img-upload-icon"><i class="fas fa-cloud-upload-alt"></i></div>
-            <div class="img-upload-text">اسحب صورة هنا أو انقر للاختيار<br><small style="color:#aaa">PNG, JPG, WEBP - حتى 5MB</small></div>
+            <div class="img-upload-text">اسحب صوراً هنا أو انقر للاختيار<br><small style="color:#aaa">PNG, JPG, WEBP - حتى 5MB لكل صورة</small></div>
           </div>
-          <img id="imgPreview" class="img-preview" alt="معاينة الصورة">
           <div id="uploadStatus" style="font-size:12px;color:var(--sub);margin-top:6px;text-align:center"></div>
         </div>
 
         <!-- URL -->
         <div id="imgUrlArea" style="display:none">
-          <input type="url" id="fImageUrl" class="form-control" placeholder="https://example.com/image.jpg" oninput="previewUrl(this.value)">
-          <img id="urlPreview" class="img-preview" alt="معاينة">
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="fImageUrl" class="form-control" placeholder="https://example.com/image.jpg">
+            <button type="button" class="add-city-btn" onclick="addImageFromUrl()" style="flex:0 0 auto; padding:0 16px; font-size:18px;">+</button>
+          </div>
         </div>
 
-        <input type="hidden" id="fImage">
+        <div class="img-gallery" id="imgGallery"></div>
+        <div style="font-size:12px;color:#888;margin-top:6px;">الصورة الأولى هي الصورة الرئيسية. استخدم زر النجمة لتعيين صورة أخرى كرئيسية.</div>
       </div>
 
       <input type="hidden" id="fEditId">
@@ -769,8 +781,17 @@ let filtered = [];
 let currentCat = 'الكل';
 let deleteTargetId = null;
 let imgTabMode = 'upload';
-let uploadedImageUrl = '';
+let productImages = [];
+let originalImageUrls = new Set();
+let uploadingCount = 0;
 let isUploadingImage = false;
+const MAX_PRODUCT_IMAGES = 8;
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
 
 // Warehouse bulk update global variables
 let bulkTempPrices = {};
@@ -977,23 +998,14 @@ function openEditModal(id) {
   document.getElementById('fWarehouseNote').value = p.warehouse_note || '';
   document.getElementById('fOutOfStock').checked = p.is_out_of_stock || false;
   document.getElementById('fIsHidden').checked = p.is_hidden || false;
-  document.getElementById('fImage').value = p.image || '';
+  productImages = normalizeImageList(p);
+  originalImageUrls = new Set(productImages.map(img => img.url));
+  renderImageGallery();
+  switchImgTab('upload');
+  const urlInput = document.getElementById('fImageUrl');
+  if (urlInput) urlInput.value = '';
 
   setDeliveryCitiesToForm(p.delivery_cities || []);
-
-  if (p.image) {
-    if (p.image.startsWith('http')) {
-      switchImgTab('url');
-      document.getElementById('fImageUrl').value = p.image;
-      previewUrl(p.image);
-    } else {
-      switchImgTab('upload');
-      const preview = document.getElementById('imgPreview');
-      preview.src = p.image;
-      preview.style.display = 'block';
-      document.getElementById('uploadStatus').textContent = 'صورة محفوظة';
-    }
-  }
 
   document.getElementById('formModal').classList.add('show');
   document.body.style.overflow = 'hidden';
@@ -1010,13 +1022,15 @@ function resetForm() {
   if (document.getElementById('fWarehouseNote')) document.getElementById('fWarehouseNote').value = '';
   document.getElementById('fOutOfStock').checked = false;
   document.getElementById('fIsHidden').checked = false;
-  document.getElementById('fImage').value = '';
-  document.getElementById('imgPreview').style.display = 'none';
-  document.getElementById('urlPreview').style.display = 'none';
+  productImages = [];
+  originalImageUrls = new Set();
+  uploadingCount = 0;
+  isUploadingImage = false;
+  renderImageGallery();
+  const urlInput = document.getElementById('fImageUrl');
+  if (urlInput) urlInput.value = '';
   document.getElementById('uploadStatus').textContent = '';
   document.getElementById('discountHint').style.display = 'none';
-  uploadedImageUrl = '';
-  isUploadingImage = false;
   switchImgTab('upload');
   
   deliveryCitiesData = { cod: [], prepaid: [] };
@@ -1049,65 +1063,201 @@ function switchImgTab(tab) {
   document.getElementById('imgUrlArea').style.display = tab === 'url' ? 'block' : 'none';
 }
 
-function previewFile(input) {
-  const file = input.files[0];
-  if (!file) return;
-  if (file.size > 5 * 1024 * 1024) { showToast('❌ الصورة أكبر من 5MB', 'red'); return; }
-  const reader = new FileReader();
-  reader.onload = e => {
-    const preview = document.getElementById('imgPreview');
-    preview.src = e.target.result;
-    preview.style.display = 'block';
-    document.getElementById('uploadStatus').textContent = '⏳ جاري رفع الصورة...';
+function normalizeImageList(product) {
+  const images = [];
+  const push = (url, fileId) => {
+    if (!url) return;
+    const clean = String(url).trim();
+    if (!clean || images.some(img => img.url === clean)) return;
+    images.push({ url: clean, fileId: fileId || null });
   };
-  reader.readAsDataURL(file);
-  uploadImage(file);
+
+  push(product.image, product.image_file_id);
+
+  let extras = product.additional_images;
+  if (typeof extras === 'string') {
+    try { extras = JSON.parse(extras); } catch { extras = []; }
+  }
+  if (Array.isArray(extras)) {
+    extras.forEach(item => {
+      if (typeof item === 'string') push(item, null);
+      else if (item && item.url) push(item.url, item.fileId || null);
+    });
+  }
+
+  return images.slice(0, MAX_PRODUCT_IMAGES);
+}
+
+function renderImageGallery() {
+  const gallery = document.getElementById('imgGallery');
+  if (!gallery) return;
+
+  if (productImages.length === 0) {
+    gallery.innerHTML = '<div class="img-gallery-empty">لم تتم إضافة صور بعد. الصورة الأولى ستكون الرئيسية.</div>';
+    return;
+  }
+
+  gallery.innerHTML = productImages.map((img, idx) => `
+    <div class="img-gallery-item ${idx === 0 ? 'primary' : ''}">
+      <img src="${escapeHtml(getTransformedImageUrl(img.url, 200, 70))}" alt="صورة ${idx + 1}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='../assets/splash-logo.png';">
+      ${idx === 0 ? '<span class="primary-badge">رئيسية</span>' : ''}
+      <div class="img-gallery-actions">
+        ${idx > 0 ? `<button type="button" onclick="setPrimaryImage(${idx})" title="تعيين كرئيسية"><i class="fas fa-star"></i></button>` : ''}
+        ${idx > 0 ? `<button type="button" onclick="moveImage(${idx}, -1)" title="تحريك للأمام"><i class="fas fa-arrow-right"></i></button>` : ''}
+        ${idx < productImages.length - 1 ? `<button type="button" onclick="moveImage(${idx}, 1)" title="تحريك للخلف"><i class="fas fa-arrow-left"></i></button>` : ''}
+        <button type="button" onclick="removeImage(${idx})" title="حذف"><i class="fas fa-trash"></i></button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function setPrimaryImage(index) {
+  if (index <= 0 || index >= productImages.length) return;
+  const [image] = productImages.splice(index, 1);
+  productImages.unshift(image);
+  renderImageGallery();
+}
+
+function moveImage(index, delta) {
+  const target = index + delta;
+  if (target < 0 || target >= productImages.length) return;
+  const [image] = productImages.splice(index, 1);
+  productImages.splice(target, 0, image);
+  renderImageGallery();
+}
+
+async function deleteImageFromKit(payload) {
+  const password = getAdminPassword();
+  if (!password) return;
+  try {
+    await fetch('/api/delete-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, adminPassword: password })
+    });
+  } catch (e) {
+    console.warn('Image delete failed:', e);
+  }
+}
+
+function removeImage(index) {
+  const image = productImages[index];
+  if (!image) return;
+  productImages.splice(index, 1);
+  renderImageGallery();
+
+  // Newly uploaded image that was never saved: remove it from ImageKit immediately.
+  // Existing images are removed by the server when the product is saved.
+  if (image.fileId && !originalImageUrls.has(image.url)) {
+    deleteImageFromKit({ fileId: image.fileId, url: image.url });
+  }
+}
+
+function addImageFromUrl() {
+  const input = document.getElementById('fImageUrl');
+  const url = input ? input.value.trim() : '';
+  if (!url) return;
+  if (productImages.length >= MAX_PRODUCT_IMAGES) {
+    showToast(`❌ الحد الأقصى ${MAX_PRODUCT_IMAGES} صور`, 'red');
+    return;
+  }
+  if (!/^https?:\/\//i.test(url) && !url.startsWith('/')) {
+    showToast('❌ رابط الصورة غير صالح', 'red');
+    return;
+  }
+  if (productImages.some(img => img.url === url)) {
+    showToast('⚠️ هذه الصورة مضافة بالفعل', 'orange');
+    return;
+  }
+  productImages.push({ url, fileId: null });
+  if (input) input.value = '';
+  renderImageGallery();
+}
+
+function updateUploadStatus() {
+  const status = document.getElementById('uploadStatus');
+  if (!status) return;
+  status.textContent = uploadingCount > 0 ? `⏳ جاري رفع ${uploadingCount} صورة...` : '';
+}
+
+function previewFile(input) {
+  const files = Array.from(input.files || []);
+  if (!files.length) return;
+
+  const remaining = MAX_PRODUCT_IMAGES - productImages.length;
+  if (remaining <= 0) {
+    showToast(`❌ الحد الأقصى ${MAX_PRODUCT_IMAGES} صور`, 'red');
+    input.value = '';
+    return;
+  }
+
+  files.slice(0, remaining).forEach(file => {
+    if (!file.type.startsWith('image/')) {
+      showToast(`❌ ${file.name} ليس ملف صورة`, 'red');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast(`❌ ${file.name} أكبر من 5MB`, 'red');
+      return;
+    }
+    uploadImage(file);
+  });
+
+  if (files.length > remaining) {
+    showToast(`⚠️ تم قبول ${remaining} صورة فقط (الحد الأقصى ${MAX_PRODUCT_IMAGES})`, 'orange');
+  }
+  input.value = '';
 }
 
 function handleDrop(e) {
   e.preventDefault();
   document.getElementById('uploadWrap').classList.remove('drag');
-  const file = e.dataTransfer.files[0];
-  if (file && file.type.startsWith('image/')) {
-    document.getElementById('imgFile').files = e.dataTransfer.files;
-    previewFile(document.getElementById('imgFile'));
+  const files = Array.from(e.dataTransfer.files || []).filter(file => file.type.startsWith('image/'));
+  if (!files.length) return;
+
+  const remaining = MAX_PRODUCT_IMAGES - productImages.length;
+  if (remaining <= 0) {
+    showToast(`❌ الحد الأقصى ${MAX_PRODUCT_IMAGES} صور`, 'red');
+    return;
   }
+
+  files.slice(0, remaining).forEach(file => {
+    if (file.size > 5 * 1024 * 1024) {
+      showToast(`❌ ${file.name} أكبر من 5MB`, 'red');
+      return;
+    }
+    uploadImage(file);
+  });
 }
 
 async function uploadImage(file) {
+  uploadingCount++;
   isUploadingImage = true;
-  document.getElementById('uploadStatus').textContent = '⏳ جاري رفع الصورة...';
+  updateUploadStatus();
+
   try {
     const formData = new FormData();
     formData.append('image', file);
     const res = await fetch('/api/upload-image', { method: 'POST', body: formData });
     const data = await res.json();
-    if (data.url) {
-      uploadedImageUrl = data.url;
-      document.getElementById('fImage').value = data.url;
-      document.getElementById('uploadStatus').textContent = '✅ تم رفع الصورة بنجاح';
-      document.getElementById('imgPreview').src = data.url;
-      document.getElementById('imgPreview').style.display = 'block';
-    } else {
-      throw new Error(data.error || 'Upload failed');
+
+    if (!data.url) throw new Error(data.error || 'Upload failed');
+
+    if (productImages.length >= MAX_PRODUCT_IMAGES) {
+      showToast(`❌ الحد الأقصى ${MAX_PRODUCT_IMAGES} صور`, 'red');
+      return;
     }
-  } catch(e) {
-    document.getElementById('uploadStatus').textContent = '❌ تعذر رفع الصورة، يرجى المحاولة مرة أخرى.';
+    if (!productImages.some(img => img.url === data.url)) {
+      productImages.push({ url: data.url, fileId: data.fileId || null });
+      renderImageGallery();
+    }
+  } catch (e) {
+    console.error('Upload error:', e);
     showToast('❌ تعذر رفع الصورة، يرجى المحاولة مرة أخرى.', 'red');
   } finally {
-    isUploadingImage = false;
-  }
-}
-
-function previewUrl(url) {
-  const preview = document.getElementById('urlPreview');
-  if (url && url.startsWith('http')) {
-    preview.src = url;
-    preview.style.display = 'block';
-    document.getElementById('fImage').value = url;
-    preview.onerror = () => { preview.style.display = 'none'; showToast('⚠️ تعذّر تحميل الصورة من هذا الرابط'); };
-  } else {
-    preview.style.display = 'none';
+    uploadingCount = Math.max(0, uploadingCount - 1);
+    isUploadingImage = uploadingCount > 0;
+    updateUploadStatus();
   }
 }
 
@@ -1123,9 +1273,25 @@ async function submitForm(e) {
   btn.disabled = true;
   btn.innerHTML = '<div class="spinner"></div> جاري الحفظ...';
 
-  let image = document.getElementById('fImage').value;
-  if (imgTabMode === 'url') image = document.getElementById('fImageUrl').value || image;
-  
+  // If the admin typed a URL but did not press "+", include it now.
+  if (imgTabMode === 'url') {
+    const urlInput = document.getElementById('fImageUrl');
+    if (urlInput && urlInput.value.trim()) addImageFromUrl();
+  }
+
+  if (productImages.length === 0) {
+    showToast('❌ يرجى إضافة صورة واحدة على الأقل للمنتج', 'red');
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-save"></i> حفظ المنتج';
+    return;
+  }
+
+  const primaryImage = productImages[0];
+  const additionalImages = productImages.slice(1).map(img => ({
+    url: img.url,
+    fileId: img.fileId || null
+  }));
+
   const deliveryCities = getDeliveryCitiesFromForm();
 
   const primaryCat = document.getElementById('fCategory').value;
@@ -1146,7 +1312,9 @@ async function submitForm(e) {
     warehouse_note: document.getElementById('fWarehouseNote') ? document.getElementById('fWarehouseNote').value.trim() : '',
     is_out_of_stock: document.getElementById('fOutOfStock').checked,
     is_hidden: document.getElementById('fIsHidden').checked,
-    image: image,
+    image: primaryImage.url,
+    image_file_id: primaryImage.fileId || null,
+    additional_images: additionalImages,
     delivery_cities: deliveryCities
   };
 

@@ -515,7 +515,9 @@ export default async function handler(req, res) {
   const isSensitiveAffiliateOp = baseTable === 'affiliate_users' && req.method === 'PATCH';
 
   // Define public tables that allow POST/PATCH for customer/marketer actions
-  const publicPostTables = ['orders', 'order_products', 'affiliate_orders', 'affiliate_users', 'affiliate_clicks', 'clicks'];
+  // Orders must go through /api/checkout (server-side pricing + stock validation).
+  // Admin writes to orders still require the admin password via the block below.
+  const publicPostTables = ['affiliate_orders', 'affiliate_users', 'affiliate_clicks', 'clicks'];
   const publicPatchTables = ['affiliate_users', 'affiliate_clicks'];
 
   if (isWriteOp || isAdminTable || isSensitiveAffiliateOp) {

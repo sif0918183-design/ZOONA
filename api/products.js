@@ -107,13 +107,19 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { id } = req.query;
+    const { id, ids } = req.query;
     let fetchUrl = '';
 
-    // 4. بناء الرابط بناءً على وجود معرف المنتج (ID)
-    if (id) {
+    // 4. بناء الرابط بناءً على وجود معرف المنتج (ID) أو قائمة معرفات
+    if (ids) {
+      const idList = String(ids).split(',').map(v => v.trim()).filter(v => /^\d+$/.test(v)).slice(0, 200);
+      if (idList.length === 0) {
+        return res.status(400).json({ error: 'Invalid ids parameter' });
+      }
+      fetchUrl = `${SUPABASE_URL}/rest/v1/products?id=in.(${idList.join(',')})&select=*&order=id.desc`;
+    } else if (id) {
       // جلب منتج واحد محدد
-      fetchUrl = `${SUPABASE_URL}/rest/v1/products?id=eq.${id}&select=*`;
+      fetchUrl = `${SUPABASE_URL}/rest/v1/products?id=eq.${encodeURIComponent(id)}&select=*`;
     } else {
       // جلب جميع المنتجات مرتبة تنازلياً حسب ID
       fetchUrl = `${SUPABASE_URL}/rest/v1/products?select=*&order=id.desc`;
@@ -139,6 +145,7 @@ export default async function handler(req, res) {
     // 6. إعداد التخزين المؤقت (Cache-Control)
     // s-maxage=60: يتم التخزين في الـ CDN لمدة دقيقة واحدة
     // stale-while-revalidate: يسمح بتقديم نسخة قديمة بينما يتم تحديثها في الخلفية
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
 
     // 7. إرجاع النتيجة

@@ -532,6 +532,21 @@ html, body {
 @keyframes slideUp2 { from{transform:translateY(100%)} to{transform:translateY(0)} }
 .modal-close { position: sticky; top: 0; float:left; background:rgba(255,255,255,0.9); border:none; font-size:24px; color:#333; cursor:pointer; padding:8px; line-height:1; z-index: 10; border-radius: 50%; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; margin-top: -10px; margin-left: -10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
 .modal-img { width:100%; max-height:240px; object-fit:contain; border-radius:16px; background:#f9f9f9; margin:10px 0 20px; }
+.modal-gallery { display:flex; gap:8px; overflow-x:auto; padding:0 0 14px; scrollbar-width:none; }
+.modal-gallery::-webkit-scrollbar { display:none; }
+.modal-gallery-thumb { flex:0 0 auto; width:62px; height:62px; border:2px solid #eee; border-radius:10px; background:#fafafa; padding:0; overflow:hidden; cursor:pointer; transition:.2s; }
+.modal-gallery-thumb.active { border-color:var(--red); transform:scale(1.03); }
+.modal-gallery-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+.product-img-count { position:absolute; bottom:8px; left:8px; background:rgba(0,0,0,.65); color:#fff; font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; display:flex; align-items:center; gap:4px; z-index:3; }
+.price-stale-note { grid-column:1/-1; font-size:12px; color:#8a5a00; background:#fff8e1; border:1px solid #ffe082; padding:9px 12px; border-radius:10px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.price-stale-note button { background:#8a5a00; color:#fff; border:none; border-radius:8px; padding:5px 10px; font-family:var(--font); font-size:11px; font-weight:700; cursor:pointer; }
+.price-unavailable { color:#999 !important; font-size:13px !important; }
+.price-change-notice { background:#fff8e1; border:1px solid #ffe082; color:#7a5a00; border-radius:10px; padding:10px 12px; margin-bottom:10px; font-size:12px; line-height:1.8; }
+.price-change-notice strong { color:#5d4300; }
+.price-change-notice button { background:none; border:none; color:#7a5a00; font-weight:800; cursor:pointer; text-decoration:underline; font-family:var(--font); padding:0; }
+.cart-unavailable-note { background:#ffebee; border:1px solid #ffcdd2; color:#b71c1c; border-radius:10px; padding:10px 12px; margin-bottom:10px; font-size:12px; font-weight:700; }
+.checkout-btn:disabled { opacity:.55; cursor:not-allowed; filter:grayscale(.4); }
+
 .modal-name { font-size:18px; font-weight:800; color:#222; margin-bottom:8px; clear:both; }
 .modal-price-wrap { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
 .modal-price { font-size:22px; font-weight:900; color:var(--red); }
@@ -1160,6 +1175,7 @@ html, body {
   <div class="product-modal" id="modalContent">
     <button class="modal-close" onclick="closeModal(null)"><i class="fas fa-times"></i></button>
     <img src="" alt="" class="modal-img" id="modalImg">
+    <div class="modal-gallery" id="modalGallery" style="display:none"></div>
     <div class="modal-name" id="modalName"></div>
     <div class="modal-price-wrap">
       <div class="modal-price" id="modalPrice"></div>
@@ -1385,6 +1401,7 @@ function slugify(text) {
 
 // ── State ──
 let allProducts = [];
+let allProductsRaw = [];
 let filteredProducts = [];
 let internationalProducts = [];
 let currentStoreTab = localStorage.getItem('selectedStoreTab') || 'local'; // 'local' or 'international'
@@ -1396,6 +1413,62 @@ let currentModalProduct = null;
 let modalQty = 1;
 let currentCategory = 'الكل';
 let deferredPrompt = null;
+
+// Price freshness state. Product metadata/images may be cached; prices may not be trusted.
+let pricesFresh = false;
+let pricesStale = true;
+let pricesLastUpdated = 0;
+let pricesLoading = false;
+let lastPriceRefreshAt = 0;
+let priceRefreshPromise = null;
+let priceChangeNotices = [];
+
+function canPurchaseNow() {
+  return pricesFresh && !pricesStale;
+}
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+function normalizeAdditionalImages(product) {
+  let extras = product && product.additional_images;
+  if (typeof extras === 'string') {
+    try { extras = JSON.parse(extras); } catch { extras = []; }
+  }
+  if (!Array.isArray(extras)) extras = [];
+  return extras
+    .map((item) => (typeof item === 'string' ? item : item && item.url))
+    .filter(Boolean);
+}
+
+function normalizeProductImages(product) {
+  if (!product) return [];
+  return [...new Set([product.image, ...normalizeAdditionalImages(product)].filter(Boolean))];
+}
+
+function getPrimaryImage(product) {
+  if (!product) return 'assets/splash-logo.png';
+  return product.image || normalizeProductImages(product)[0] || 'assets/splash-logo.png';
+}
+
+function normalizeDeliveryCities(value) {
+  let list = value;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch { list = []; }
+  }
+  return Array.isArray(list) ? list : [];
+}
+
+function isTruthyFlag(value) {
+  return value === true || value === 1 || value === '1' || String(value).toLowerCase() === 'true';
+}
+
+function isProductOutOfStock(product) {
+  return Boolean(product && isTruthyFlag(product.is_out_of_stock));
+}
 
 // ── Image Optimization Helper ──
 function getTransformedImageUrl(url, width = 350, quality = 70) {
@@ -1454,6 +1527,21 @@ const CACHE_DURATION = 15 * 60 * 1000; // 15 minutes
 
 // ── Load Products from API with Caching ──
 async function loadProducts(forceRefresh = false) {
+  const applyProducts = (products, source) => {
+    allProductsRaw = Array.isArray(products) ? products : [];
+    allProducts = allProductsRaw.filter(p => !p.is_hidden);
+    filteredProducts = [...allProducts];
+
+    // Even a network response may come from a CDN cache; only /api/prices is authoritative.
+    pricesFresh = false;
+    pricesStale = true;
+    pricesLoading = true;
+
+    revalidateCartFromProducts({ removeMissing: source === 'network' });
+    renderProducts(filteredProducts);
+    checkUrlForProduct();
+  };
+
   try {
     // Check localStorage cache first (skip if forceRefresh is true)
     if (!forceRefresh) {
@@ -1461,67 +1549,198 @@ async function loadProducts(forceRefresh = false) {
       if (cached) {
         const cacheData = JSON.parse(cached);
         if (Date.now() - cacheData.timestamp < CACHE_DURATION) {
-          allProducts = cacheData.products.filter(p => !p.is_hidden);
-          filteredProducts = [...allProducts];
-          renderProducts(filteredProducts);
-          checkUrlForProduct();
+          applyProducts(cacheData.products, 'cache');
+          // Cached metadata is fine for images, but prices must be refreshed.
+          refreshPrices({ silent: true, force: true });
           return;
         }
       }
     }
-    
-    // Fetch from our local Vercel API
+
+    // Fetch from our Vercel API
     const fetchUrl = forceRefresh ? `/api/products?_=${Date.now()}` : '/api/products';
-    const response = await fetch(fetchUrl);
+    const response = await fetch(fetchUrl, { cache: 'no-store' });
     if (!response.ok) throw new Error('Failed to fetch from API');
     const fetchedProducts = await response.json();
-    
-    // Cache the products
+
+    // Cache the product metadata (prices will still be revalidated below)
     localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify({
       products: fetchedProducts,
       timestamp: Date.now()
     }));
 
-    allProducts = fetchedProducts.filter(p => !p.is_hidden);
-
-    // Refresh delivery cities in existing cart items using fresh product data
-    let cartUpdated = false;
-    cart = cart.map(item => {
-      const freshProduct = allProducts.find(p => p.id === item.id);
-      if (freshProduct && freshProduct.delivery_cities) {
-        let dc = freshProduct.delivery_cities;
-        if (typeof dc === 'string') { try { dc = JSON.parse(dc); } catch(e) { dc = []; } }
-        if (Array.isArray(dc) && dc.length > 0) {
-          cartUpdated = true;
-          return {
-            ...item,
-            delivery_cities: dc,
-            cashOnDelivery: dc.filter(c => c.type === 'cod'),
-            prepaid: dc.filter(c => c.type === 'prepaid')
-          };
-        }
-      }
-      return item;
-    });
-    if (cartUpdated) saveCart();
-
-    filteredProducts = [...allProducts];
-    renderProducts(filteredProducts);
-    checkUrlForProduct();
+    applyProducts(fetchedProducts, 'network');
+    refreshPrices({ silent: true, force: true });
   } catch(e) {
     console.error('Error loading products:', e);
-    // Try to use stale cache
+    // Try to use stale cache for images/metadata; prices stay marked stale.
     const cached = localStorage.getItem(PRODUCTS_CACHE_KEY);
     if (cached) {
       const cacheData = JSON.parse(cached);
-      allProducts = cacheData.products.filter(p => !p.is_hidden);
-      filteredProducts = [...allProducts];
-      renderProducts(filteredProducts);
-      checkUrlForProduct();
+      applyProducts(cacheData.products, 'cache');
+      refreshPrices({ silent: true, force: true });
     } else {
       document.getElementById('productsGrid').innerHTML = '<div style="padding:30px; text-align:center; color:#999; grid-column:1/-1;">تعذّر تحميل المنتجات</div>';
     }
   }
+}
+
+function registerPriceChange(item, newPrice) {
+  const from = Number(item.price);
+  const to = Number(newPrice);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from === to) return;
+  const existing = priceChangeNotices.find(n => Number(n.id) === Number(item.id));
+  if (existing) {
+    existing.name = item.name || existing.name;
+    existing.to = to;
+  } else {
+    priceChangeNotices.push({ id: item.id, name: item.name || 'منتج', from, to });
+  }
+}
+
+function revalidateCartFromProducts({ removeMissing = false } = {}) {
+  if (!Array.isArray(cart) || cart.length === 0) return;
+  let changed = false;
+  const removed = [];
+  const next = [];
+
+  for (const item of cart) {
+    const fresh = allProductsRaw.find(p => Number(p.id) === Number(item.id));
+    if (!fresh) {
+      if (removeMissing) {
+        removed.push(item.name || 'منتج');
+        changed = true;
+        continue;
+      }
+      next.push(item);
+      continue;
+    }
+
+    const freshPrice = Number(fresh.price);
+    if (Number.isFinite(freshPrice) && freshPrice !== Number(item.price)) {
+      registerPriceChange(item, freshPrice);
+      changed = true;
+    }
+
+    const deliveryCities = normalizeDeliveryCities(fresh.delivery_cities);
+    const updated = {
+      ...item,
+      name: fresh.name || item.name,
+      image: getPrimaryImage(fresh),
+      price: Number.isFinite(freshPrice) ? freshPrice : item.price,
+      warehouse: fresh.warehouse || item.warehouse,
+      is_out_of_stock: isProductOutOfStock(fresh),
+      delivery_cities: deliveryCities,
+      cashOnDelivery: deliveryCities.filter(c => c.type === 'cod'),
+      prepaid: deliveryCities.filter(c => c.type === 'prepaid')
+    };
+
+    if (isProductOutOfStock(item) !== updated.is_out_of_stock) changed = true;
+    next.push(updated);
+  }
+
+  if (changed) {
+    cart = next;
+    saveCart();
+  }
+  if (removed.length > 0) {
+    showToast(`تمت إزالة منتجات لم تعد متاحة: ${removed.join('، ')}`, 'red');
+  }
+}
+
+function revalidateCartPrices() {
+  if (!Array.isArray(cart) || cart.length === 0) return;
+  let changed = false;
+  cart = cart.map(item => {
+    const fresh = allProductsRaw.find(p => Number(p.id) === Number(item.id));
+    if (!fresh) return item;
+
+    const freshPrice = Number(fresh.price);
+    if (Number.isFinite(freshPrice) && freshPrice !== Number(item.price)) {
+      registerPriceChange(item, freshPrice);
+      changed = true;
+    }
+    const isOOS = isProductOutOfStock(fresh);
+    if (isOOS !== Boolean(item.is_out_of_stock)) changed = true;
+
+    return {
+      ...item,
+      price: Number.isFinite(freshPrice) ? freshPrice : item.price,
+      is_out_of_stock: isOOS
+    };
+  });
+  if (changed) saveCart();
+}
+
+async function refreshPrices({ silent = false, force = false } = {}) {
+  if (priceRefreshPromise) return priceRefreshPromise;
+  const now = Date.now();
+  if (!force && now - lastPriceRefreshAt < 15000) return canPurchaseNow();
+
+  pricesLoading = true;
+  if (currentStoreTab === 'local') renderProducts(filteredProducts);
+  priceRefreshPromise = (async () => {
+    try {
+      const res = await fetch(`/api/prices?_=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error('Failed to fetch prices');
+      const prices = await res.json();
+      if (!Array.isArray(prices)) throw new Error('Invalid prices payload');
+
+      const priceMap = new Map(prices.map(p => [Number(p.id), p]));
+      allProductsRaw = allProductsRaw.map(product => {
+        const fresh = priceMap.get(Number(product.id));
+        if (!fresh) return product;
+        return {
+          ...product,
+          price: fresh.price,
+          old_price: fresh.old_price,
+          discount: fresh.discount,
+          is_out_of_stock: isProductOutOfStock(fresh),
+          price_updated_at: fresh.updated_at
+        };
+      });
+      allProducts = allProductsRaw.filter(p => !p.is_hidden);
+      pricesFresh = true;
+      pricesStale = false;
+      pricesLoading = false;
+      pricesLastUpdated = Date.now();
+      lastPriceRefreshAt = Date.now();
+
+      revalidateCartPrices();
+      if (currentStoreTab === 'local') {
+        filteredProducts = currentCategory === 'الكل'
+          ? [...allProducts]
+          : allProducts.filter(p => matchCategory(p.category, currentCategory));
+        const searchVal = (document.getElementById('searchInput')?.value || '').trim();
+        if (searchVal) {
+          filteredProducts = filteredProducts.filter(p => p.name.includes(searchVal) || p.description.includes(searchVal));
+        }
+        renderProducts(filteredProducts);
+      }
+      if (currentModalProduct) {
+        const updated = allProductsRaw.find(p => Number(p.id) === Number(currentModalProduct.id));
+        if (updated) {
+          currentModalProduct = updated;
+          updateModalPrice(updated);
+        }
+      }
+      if (document.getElementById('page-cart').classList.contains('active')) renderCart();
+      return true;
+    } catch (e) {
+      console.error('Error refreshing prices:', e);
+      pricesLoading = false;
+      pricesStale = true;
+      if (!silent) showToast('⚠️ تعذر جلب أحدث الأسعار. تحقق من الاتصال.', 'red');
+      renderProducts(filteredProducts);
+      if (document.getElementById('page-cart').classList.contains('active')) renderCart();
+      return false;
+    } finally {
+      pricesLoading = false;
+      priceRefreshPromise = null;
+    }
+  })();
+
+  return priceRefreshPromise;
 }
 
 // ── Get product delivery cities ──
@@ -1539,43 +1758,61 @@ function renderProducts(products) {
     return;
   }
 
+  const staleMessage = pricesLoading
+    ? 'جاري تحديث الأسعار...'
+    : (pricesFresh ? 'الأسعار تحتاج تحديثاً. اضغط تحديث للمتابعة.' : 'تعذر جلب أحدث الأسعار. تحقق من الاتصال.');
+  const noticeHtml = !canPurchaseNow()
+    ? `<div class="price-stale-note">
+         <span><i class="fas fa-triangle-exclamation"></i> ${staleMessage}</span>
+         <button type="button" onclick="refreshPrices({force:true})">تحديث</button>
+       </div>`
+    : '';
+
   let productsHtml = products.map((p) => {
     const displayCategory = p.category ? p.category.split('/').map(c => c.trim() === 'مستحضرات تجميل' ? 'تجميل' : c.trim()).join(' / ') : '';
-    const optimizedImg = getTransformedImageUrl(p.image, 350, 70);
+    const images = normalizeProductImages(p);
+    const primaryImg = images[0] || 'assets/splash-logo.png';
+    const optimizedImg = getTransformedImageUrl(primaryImg, 350, 70);
+    const canBuy = canPurchaseNow() && !isProductOutOfStock(p);
+    const priceHtml = canPurchaseNow()
+      ? `<span class="product-price">${Number(p.price || 0).toLocaleString()} SDG</span>${(p.oldPrice || p.old_price) ? `<span class="product-old-price">${Number(p.oldPrice || p.old_price).toLocaleString()} SDG</span>` : ''}`
+      : `<span class="product-price price-unavailable">${pricesFresh ? 'السعر غير محدّث' : 'السعر غير متاح'}</span>`;
+    const btnLabel = isProductOutOfStock(p) ? 'نفذت الكمية' : (!canPurchaseNow() ? (pricesLoading ? 'جاري تحديث الأسعار...' : 'تحقق من الاتصال') : 'إضافة إلى السلة');
+
     return `
     <div class="product-card" onclick="openModal(${p.id})">
       <div class="product-img-wrap">
-        <img src="${optimizedImg}" alt="${p.name}" loading="lazy" decoding="async" onerror="if (this.src !== '${p.image}') { this.src = '${p.image}'; } else { this.src = 'assets/splash-logo.png'; }">
+        <img src="${escapeHtml(optimizedImg)}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='assets/splash-logo.png';">
         ${p.discount ? `<div class="product-discount-badge">-${p.discount}%</div>` : ''}
+        ${images.length > 1 ? `<div class="product-img-count"><i class="fas fa-images"></i> ${images.length}</div>` : ''}
       </div>
       <div class="product-info">
-        ${p.is_out_of_stock ? `<div class="out-of-stock-overlay"><div class="out-of-stock-text">نفذت الكمية</div></div>` : ''}
-        <div class="product-label">${displayCategory}</div>
-        <div class="product-name">${p.name}</div>
-        ${p.warehouse_note ? `<div class="product-warehouse-note" style="font-size:11px; color:#e65100; background:#fff3e0; padding:2px 6px; border-radius:4px; font-weight:700; margin-bottom:6px; display:inline-block;"><i class="fas fa-info-circle"></i> ${p.warehouse_note}</div>` : ''}
-        <div class="product-prices">
-          <span class="product-price">${p.price.toLocaleString()} SDG</span>
-          ${(p.oldPrice || p.old_price) ? `<span class="product-old-price">${(p.oldPrice || p.old_price).toLocaleString()} SDG</span>` : ''}
-        </div>
-        <button class="add-to-cart-btn" id="cartBtn-${p.id}" onclick="addToCart(event, ${p.id})" ${p.is_out_of_stock ? 'disabled style="filter:grayscale(1);"' : ''}>
-          <i class="fas fa-cart-plus"></i> ${p.is_out_of_stock ? 'نفذت الكمية' : 'إضافة إلى السلة'}
+        ${isProductOutOfStock(p) ? `<div class="out-of-stock-overlay"><div class="out-of-stock-text">نفدت الكمية</div></div>` : ''}
+        <div class="product-label">${escapeHtml(displayCategory)}</div>
+        <div class="product-name">${escapeHtml(p.name)}</div>
+        ${p.warehouse_note ? `<div class="product-warehouse-note" style="font-size:11px; color:#e65100; background:#fff3e0; padding:2px 6px; border-radius:4px; font-weight:700; margin-bottom:6px; display:inline-block;"><i class="fas fa-info-circle"></i> ${escapeHtml(p.warehouse_note)}</div>` : ''}
+        <div class="product-prices">${priceHtml}</div>
+        <button class="add-to-cart-btn" id="cartBtn-${p.id}" onclick="addToCart(event, ${p.id})" ${canBuy ? '' : 'disabled style="filter:grayscale(1);"'}>
+          <i class="fas fa-cart-plus"></i> ${btnLabel}
         </button>
       </div>
     </div>
   `;
   }).join('');
 
-  grid.innerHTML = productsHtml;
+  grid.innerHTML = noticeHtml + productsHtml;
 
   if (typeof window.affilistStart === 'function') {
     window.affilistStart();
   }
 
   // Restore button states
-  cart.forEach(item => {
-    const btn = document.getElementById(`cartBtn-${item.id}`);
-    if (btn) { btn.classList.add('added'); btn.innerHTML = '<i class="fas fa-check"></i> تمت الإضافة'; }
-  });
+  if (canPurchaseNow()) {
+    cart.forEach(item => {
+      const btn = document.getElementById(`cartBtn-${item.id}`);
+      if (btn && !btn.disabled) { btn.classList.add('added'); btn.innerHTML = '<i class="fas fa-check"></i> تمت الإضافة'; }
+    });
+  }
 }
 
 // ── Category Filter ──
@@ -1881,25 +2118,26 @@ function renderSimilarProducts(product) {
 }
 
 function openModal(id, fromPopState = false) {
-  const p = allProducts.find(x => x.id === id);
+  const p = allProductsRaw.find(x => Number(x.id) === Number(id)) || allProducts.find(x => Number(x.id) === Number(id));
   if (!p) return;
   currentModalProduct = p;
   modalQty = 1;
 
+  const images = normalizeProductImages(p);
+  const primary = images[0] || 'assets/splash-logo.png';
   const modalImg = document.getElementById('modalImg');
-  modalImg.src = getTransformedImageUrl(p.image, 600, 80);
+  modalImg.src = getTransformedImageUrl(primary, 600, 80);
+  modalImg.alt = p.name || '';
   modalImg.setAttribute('loading', 'lazy');
   modalImg.setAttribute('decoding', 'async');
   modalImg.onerror = function() {
-    if (this.src !== p.image) {
-      this.src = p.image;
-    } else {
-      this.src = 'assets/splash-logo.png';
-    }
+    this.onerror = null;
+    this.src = 'assets/splash-logo.png';
   };
+  renderModalGallery(images, p.name);
+
   document.getElementById('modalName').textContent = p.name;
-  document.getElementById('modalPrice').textContent = p.price.toLocaleString() + ' SDG';
-  document.getElementById('modalOld').textContent = (p.oldPrice || p.old_price) ? (p.oldPrice || p.old_price).toLocaleString() + ' SDG' : '';
+  updateModalPrice(p);
 
   const whNoteEl = document.getElementById('modalWarehouseNote');
   const whNoteTextEl = document.getElementById('modalWarehouseNoteText');
@@ -1912,7 +2150,7 @@ function openModal(id, fromPopState = false) {
     }
   }
 
-  document.getElementById('modalDesc').textContent = p.description;
+  document.getElementById('modalDesc').textContent = p.description || '';
   document.getElementById('modalQty').textContent = modalQty;
 
   // Reset scroll
@@ -1924,11 +2162,66 @@ function openModal(id, fromPopState = false) {
   // Render similar products
   renderSimilarProducts(p);
 
-  const inCart = cart.find(x => x.id === id);
+  if (pricesStale) refreshPrices({ silent: true, force: true });
+
+  if (!fromPopState) {
+    const slug = slugify(p.name);
+    window.history.pushState({ productId: id, category: currentCategory }, p.name, '/' + slug);
+    document.title = p.name + ' | ZOONA';
+  }
+
+  document.getElementById('productModal').classList.add('show');
+  document.body.style.overflow = 'hidden';
+}
+
+function renderModalGallery(images, name) {
+  const el = document.getElementById('modalGallery');
+  if (!el) return;
+  if (!images || images.length <= 1) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  el.style.display = 'flex';
+  el.innerHTML = images.map((url, idx) => `
+    <button type="button" class="modal-gallery-thumb ${idx === 0 ? 'active' : ''}" onclick="swapModalImage('${encodeURIComponent(url)}', this)" aria-label="صورة ${idx + 1}">
+      <img src="${escapeHtml(getTransformedImageUrl(url, 120, 70))}" alt="${escapeHtml(name)} - صورة ${idx + 1}" loading="lazy" decoding="async">
+    </button>
+  `).join('');
+}
+
+function swapModalImage(encodedUrl, el) {
+  const url = decodeURIComponent(encodedUrl);
+  const img = document.getElementById('modalImg');
+  if (!img) return;
+  img.src = getTransformedImageUrl(url, 600, 80);
+  img.alt = currentModalProduct ? (currentModalProduct.name || '') : '';
+  document.querySelectorAll('.modal-gallery-thumb').forEach(t => t.classList.remove('active'));
+  if (el) el.classList.add('active');
+}
+
+function updateModalPrice(p) {
+  const priceEl = document.getElementById('modalPrice');
+  const oldEl = document.getElementById('modalOld');
   const addBtn = document.getElementById('modalAddBtn');
-  if (p.is_out_of_stock) {
+  if (!priceEl || !oldEl || !addBtn) return;
+
+  if (!canPurchaseNow()) {
+    priceEl.innerHTML = `<span class="price-unavailable">${pricesLoading ? 'جاري تحديث السعر...' : (pricesFresh ? 'السعر غير محدّث' : 'السعر غير متاح')}</span>`;
+    oldEl.textContent = '';
+  } else {
+    priceEl.textContent = Number(p.price || 0).toLocaleString() + ' SDG';
+    oldEl.textContent = (p.oldPrice || p.old_price) ? Number(p.oldPrice || p.old_price).toLocaleString() + ' SDG' : '';
+  }
+
+  const inCart = cart.find(x => Number(x.id) === Number(p.id));
+  if (isProductOutOfStock(p)) {
     addBtn.innerHTML = '<i class="fas fa-exclamation-circle"></i> نفذت الكمية حالياً';
     addBtn.style.background = '#666';
+    addBtn.disabled = true;
+  } else if (!canPurchaseNow()) {
+    addBtn.innerHTML = '<i class="fas fa-triangle-exclamation"></i> تحقق من الاتصال';
+    addBtn.style.background = '#8a5a00';
     addBtn.disabled = true;
   } else if (inCart) {
     addBtn.innerHTML = '<i class="fas fa-check"></i> موجود في السلة';
@@ -1939,15 +2232,6 @@ function openModal(id, fromPopState = false) {
     addBtn.style.background = '';
     addBtn.disabled = false;
   }
-
-  if (!fromPopState) {
-    const slug = slugify(p.name);
-    window.history.pushState({ productId: id, category: currentCategory }, p.name, '/' + slug);
-    document.title = p.name + ' | ZOONA';
-  }
-
-  document.getElementById('productModal').classList.add('show');
-  document.body.style.overflow = 'hidden';
 }
 
 function closeModal(e, fromPopState = false) {
@@ -1976,8 +2260,7 @@ function changeModalQty(d) {
 function addModalToCart() {
   if (!currentModalProduct) return;
   const p = currentModalProduct;
-  addProductToCart(p, modalQty);
-  closeModal(null);
+  if (addProductToCart(p, modalQty)) closeModal(null);
 }
 
 // ── URL Handling ──
@@ -1989,17 +2272,14 @@ function checkUrlForProduct() {
   }
 
   const decodedPath = decodeURIComponent(path);
-  // Remove leading/trailing slashes
   const parts = decodedPath.split('/').filter(p => p.length > 0);
   if (parts.length === 0) return;
 
   // Handle Category URLs /c/slug
   if (parts[0] === 'c' && parts[1]) {
     const slug = parts[1];
-    // Try matching from our mapping first for speed and accuracy
     let cat = Object.keys(categorySlugs).find(c => categorySlugs[c] === slug);
 
-    // Fallback to dynamic matching if not in static mapping
     if (!cat) {
       const categoriesSet = new Set();
       allProducts.forEach(p => {
@@ -2047,45 +2327,61 @@ window.addEventListener('popstate', (event) => {
 // ── Add to Cart ──
 function addToCart(e, id) {
   e.stopPropagation();
-  const p = allProducts.find(x => x.id === id);
+  const p = allProductsRaw.find(x => Number(x.id) === Number(id)) || allProducts.find(x => Number(x.id) === Number(id));
   if (!p) return;
   addProductToCart(p, 1);
 }
 
 function addProductToCart(p, qty) {
-  // Get delivery cities from product
-  let deliveryCities = [];
-  if (p.delivery_cities) {
-    if (typeof p.delivery_cities === 'string') {
-      try { deliveryCities = JSON.parse(p.delivery_cities); } catch(e) { deliveryCities = []; }
-    } else {
-      deliveryCities = p.delivery_cities || [];
-    }
+  if (!p) return false;
+  if (isProductOutOfStock(p)) {
+    showToast('نفدت كمية هذا المنتج', 'red');
+    return false;
+  }
+  if (!canPurchaseNow()) {
+    showToast(pricesLoading ? 'جاري تحديث الأسعار، يرجى المحاولة بعد لحظات.' : 'تعذر التحقق من أحدث سعر. تحقق من الاتصال وأعد المحاولة.', 'red');
+    return false;
   }
 
-  const existing = cart.find(x => x.id === p.id);
+  const deliveryCities = normalizeDeliveryCities(p.delivery_cities);
+  const existing = cart.find(x => Number(x.id) === Number(p.id));
+
   if (existing) {
-    existing.quantity += qty;
+    existing.quantity = Math.min(99, Number(existing.quantity || 1) + Number(qty || 1));
+    existing.price = Number(p.price);
+    existing.name = p.name || existing.name;
+    existing.image = getPrimaryImage(p);
+    existing.warehouse = p.warehouse || existing.warehouse;
+    existing.is_out_of_stock = false;
+    existing.delivery_cities = deliveryCities;
+    existing.cashOnDelivery = deliveryCities.filter(c => c.type === 'cod');
+    existing.prepaid = deliveryCities.filter(c => c.type === 'prepaid');
   } else {
     cart.push({
       id: p.id,
       name: p.name,
-      price: p.price,
-      image: p.image,
-      quantity: qty,
+      price: Number(p.price),
+      image: getPrimaryImage(p),
+      quantity: Math.min(99, Number(qty) || 1),
       warehouse: p.warehouse || 'الخرطوم',
       affiliateId: getAffiliateId(),
+      is_out_of_stock: false,
       delivery_cities: deliveryCities,
       cashOnDelivery: deliveryCities.filter(c => c.type === 'cod'),
       prepaid: deliveryCities.filter(c => c.type === 'prepaid')
     });
   }
+
+  // The user just saw the current price, so clear any pending notice for this item.
+  priceChangeNotices = priceChangeNotices.filter(n => Number(n.id) !== Number(p.id));
+
   saveCart();
   showToast(`✅ تمت إضافة "${p.name}" إلى السلة`, 'green');
 
   // Update button
   const btn = document.getElementById(`cartBtn-${p.id}`);
-  if (btn) { btn.classList.add('added'); btn.innerHTML = '<i class="fas fa-check"></i> تمت الإضافة'; }
+  if (btn && !btn.disabled) { btn.classList.add('added'); btn.innerHTML = '<i class="fas fa-check"></i> تمت الإضافة'; }
+  return true;
 }
 
 function saveCart() {
@@ -2127,6 +2423,11 @@ function cartItemDeliveryCitiesHtml(item) {
 }
 
 // ── Render Cart ──
+function dismissPriceNotices() {
+  priceChangeNotices = [];
+  renderCart();
+}
+
 function renderCart() {
   const container = document.getElementById('cartContent');
   if (cart.length === 0) {
@@ -2140,16 +2441,40 @@ function renderCart() {
     return;
   }
 
-  const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+  const hasOOS = cart.some(item => isProductOutOfStock(item));
+  const canCheckout = canPurchaseNow() && !hasOOS;
+  const subtotal = canPurchaseNow()
+    ? cart.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity), 0)
+    : null;
+
+  const priceNoticesHtml = priceChangeNotices.length > 0 ? `
+    <div class="price-change-notice">
+      <div><strong>تم تحديث أسعار بعض المنتجات في سلتك:</strong><br>
+        ${priceChangeNotices.map(n => `• ${escapeHtml(n.name)}: ${Number(n.from).toLocaleString()} → <strong>${Number(n.to).toLocaleString()} SDG</strong>`).join('<br>')}
+      </div>
+      <div style="margin-top:6px"><button type="button" onclick="dismissPriceNotices()">تم، فهمت</button></div>
+    </div>` : '';
+
+  const staleHtml = !canPurchaseNow() ? `
+    <div class="price-stale-note" style="display:flex; margin-bottom:10px;">
+      <span><i class="fas fa-triangle-exclamation"></i> ${pricesLoading ? 'جاري تحديث الأسعار...' : (pricesFresh ? 'الأسعار تحتاج تحديثاً.' : 'تعذر جلب أحدث الأسعار. تحقق من الاتصال.')} لن تتمكن من إتمام الطلب حتى يتم التحديث.</span>
+      <button type="button" onclick="refreshPrices({force:true})">تحديث</button>
+    </div>` : '';
+
+  const oosHtml = hasOOS ? `
+    <div class="cart-unavailable-note"><i class="fas fa-exclamation-circle"></i> بعض المنتجات في سلتك نفدت كميتها. يرجى حذفها قبل إتمام الطلب.</div>` : '';
 
   const itemsHtml = cart.map((item, idx) => {
     const optimizedImg = getTransformedImageUrl(item.image, 150, 70);
+    const priceText = canPurchaseNow()
+      ? `${(Number(item.price) * Number(item.quantity)).toLocaleString()} SDG`
+      : '—';
     return `
-    <div class="cart-item">
-      <img src="${optimizedImg}" class="cart-item-img" alt="${item.name}" loading="lazy" decoding="async" onerror="if (this.src !== '${item.image}') { this.src = '${item.image || 'assets/splash-logo.png'}'; } else { this.src = 'assets/splash-logo.png'; }">
+    <div class="cart-item" ${isProductOutOfStock(item) ? 'style="border:1px solid #ffcdd2; background:#fffafa;"' : ''}>
+      <img src="${escapeHtml(optimizedImg)}" class="cart-item-img" alt="${escapeHtml(item.name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='assets/splash-logo.png';">
       <div class="cart-item-info">
-        <div class="cart-item-name">${item.name}</div>
-        <div class="cart-item-price">${(item.price * item.quantity).toLocaleString()} SDG</div>
+        <div class="cart-item-name">${escapeHtml(item.name)} ${isProductOutOfStock(item) ? '<span style="color:#b71c1c;font-size:11px;">(نفدت الكمية)</span>' : ''}</div>
+        <div class="cart-item-price">${priceText}</div>
         ${cartItemDeliveryCitiesHtml(item)}
         <div class="cart-qty">
           <button class="qty-btn" onclick="changeCartQty(${idx}, -1)">−</button>
@@ -2161,28 +2486,40 @@ function renderCart() {
     </div>
   `; }).join('');
 
+  const totalText = canPurchaseNow() ? `${subtotal.toLocaleString()} SDG` : '—';
   container.innerHTML = `
+    ${priceNoticesHtml}
+    ${staleHtml}
+    ${oosHtml}
     ${itemsHtml}
     <div class="cart-summary">
-      <div class="cart-row"><span>إجمالي المنتجات (${cart.reduce((s,i)=>s+i.quantity,0)} قطعة)</span><span>${subtotal.toLocaleString()} SDG</span></div>
+      <div class="cart-row"><span>إجمالي المنتجات (${cart.reduce((s,i)=>s+Number(i.quantity),0)} قطعة)</span><span>${totalText}</span></div>
       <div class="cart-row"><span>رسوم التوصيل</span><span style="color:#2E7D32;">ستضاف في صفحة إتمام الطلب</span></div>
-      <div class="cart-row"><span>الإجمالي الكلي</span><span>${subtotal.toLocaleString()} SDG</span></div>
+      <div class="cart-row"><span>الإجمالي الكلي</span><span>${totalText}</span></div>
     </div>
-    <button class="checkout-btn" onclick="goCheckout()">
-      <i class="fas fa-paper-plane"></i> إتمام الطلب
+    <button class="checkout-btn" onclick="goCheckout()" ${canCheckout ? '' : 'disabled'}>
+      <i class="fas fa-paper-plane"></i> ${canCheckout ? 'إتمام الطلب' : (!canPurchaseNow() ? (pricesLoading ? 'جاري تحديث الأسعار...' : 'تحقق من الأسعار أولاً') : 'احذف المنتجات غير المتاحة')}
     </button>
   `;
 }
 
 function changeCartQty(idx, d) {
-  cart[idx].quantity = Math.max(1, cart[idx].quantity + d);
+  const item = cart[idx];
+  if (!item) return;
+  if (d > 0 && isProductOutOfStock(item)) {
+    showToast('نفدت كمية هذا المنتج', 'red');
+    return;
+  }
+  item.quantity = Math.max(1, Math.min(99, Number(item.quantity || 1) + d));
   saveCart();
   renderCart();
 }
 
 function removeFromCart(idx) {
   const name = cart[idx].name;
+  const id = cart[idx].id;
   cart.splice(idx, 1);
+  priceChangeNotices = priceChangeNotices.filter(n => Number(n.id) !== Number(id));
   saveCart();
   renderCart();
   showToast(`🗑️ تم حذف "${name}" من السلة`);
@@ -2190,9 +2527,25 @@ function removeFromCart(idx) {
   renderProducts(filteredProducts);
 }
 
-function goCheckout() {
+async function goCheckout() {
   if (cart.length === 0) { showToast('السلة فارغة!'); return; }
-  window.location.href = 'p/e.html';
+
+  if (!canPurchaseNow()) {
+    const ok = await refreshPrices({ force: true });
+    if (!ok || !canPurchaseNow()) {
+      showToast('تعذر جلب أحدث الأسعار. تحقق من الاتصال وأعد المحاولة.', 'red');
+      renderCart();
+      return;
+    }
+  }
+
+  if (cart.some(item => isProductOutOfStock(item))) {
+    showToast('يرجى حذف المنتجات التي نفدت كميتها أولاً', 'red');
+    renderCart();
+    return;
+  }
+
+  window.location.href = 'p/e.html?v=2';
 }
 
 // ── Orders API Functions (Vercel) ──
@@ -2567,7 +2920,11 @@ function switchTab(tab) {
   document.getElementById(`page-${tab}`).classList.add('active');
   document.getElementById(`nav-${tab}`).classList.add('active');
 
-  if (tab === 'cart') renderCart();
+  if (tab === 'cart') {
+    renderCart();
+    // Opening the cart is a good moment to re-check prices and stock.
+    refreshPrices({ silent: true, force: true });
+  }
   if (tab === 'orders') renderOrders();
 }
 
@@ -2889,7 +3246,18 @@ function submitMerchantForm(event) {
 
 // ── Online/Offline ──
 window.addEventListener('offline', () => showToast('⚠️ أنت غير متصل بالإنترنت'));
-window.addEventListener('online', () => showToast('✅ تم استعادة الاتصال', 'green'));
+window.addEventListener('online', () => {
+  showToast('✅ تم استعادة الاتصال', 'green');
+  refreshPrices({ silent: true, force: true });
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshPrices({ silent: true, force: true });
+});
+
+window.addEventListener('focus', () => {
+  refreshPrices({ silent: true });
+});
 
 // ── Affiliate Tracking ──
 async function recordAffiliateClick() {
