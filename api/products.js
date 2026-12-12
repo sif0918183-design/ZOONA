@@ -47,6 +47,8 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: `Method ${req.method} Not Allowed` });
   }
 
+  const pricesMode = req.query.prices === '1' || req.query.prices === 'true';
+
   // 2. جلب متغيرات البيئة
   const SUPABASE_URL = process.env.SUPABASE_URL;
   const SUPABASE_KEY = process.env.SUPABASE_KEY;
@@ -108,6 +110,9 @@ export default async function handler(req, res) {
 
   try {
     const { id, ids } = req.query;
+    const selectFields = pricesMode
+      ? 'id,price,old_price,discount,is_out_of_stock,updated_at'
+      : '*';
     let fetchUrl = '';
 
     // 4. بناء الرابط بناءً على وجود معرف المنتج (ID) أو قائمة معرفات
@@ -116,13 +121,13 @@ export default async function handler(req, res) {
       if (idList.length === 0) {
         return res.status(400).json({ error: 'Invalid ids parameter' });
       }
-      fetchUrl = `${SUPABASE_URL}/rest/v1/products?id=in.(${idList.join(',')})&select=*&order=id.desc`;
+      fetchUrl = `${SUPABASE_URL}/rest/v1/products?id=in.(${idList.join(',')})&select=${selectFields}&order=id.desc`;
     } else if (id) {
       // جلب منتج واحد محدد
-      fetchUrl = `${SUPABASE_URL}/rest/v1/products?id=eq.${encodeURIComponent(id)}&select=*`;
+      fetchUrl = `${SUPABASE_URL}/rest/v1/products?id=eq.${encodeURIComponent(id)}&select=${selectFields}`;
     } else {
       // جلب جميع المنتجات مرتبة تنازلياً حسب ID
-      fetchUrl = `${SUPABASE_URL}/rest/v1/products?select=*&order=id.desc`;
+      fetchUrl = `${SUPABASE_URL}/rest/v1/products?select=${selectFields}&order=id.desc`;
     }
 
     // 5. طلب البيانات من Supabase
@@ -145,8 +150,14 @@ export default async function handler(req, res) {
     // 6. إعداد التخزين المؤقت (Cache-Control)
     // s-maxage=60: يتم التخزين في الـ CDN لمدة دقيقة واحدة
     // stale-while-revalidate: يسمح بتقديم نسخة قديمة بينما يتم تحديثها في الخلفية
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    if (pricesMode) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    } else {
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    }
 
     // 7. إرجاع النتيجة
     // إذا كان الطلب بـ ID، نعيد الكائن الأول من المصفوفة (أو null إذا لم يوجد)
@@ -157,7 +168,7 @@ export default async function handler(req, res) {
     return res.status(200).json(data);
 
   } catch (error) {
-    console.error('Error fetching products:', error.message);
-    return res.status(500).json({ error: 'Failed to fetch products from database' });
+    console.error(`Error fetching ${pricesMode ? 'prices' : 'products'}:`, error.message);
+    return res.status(500).json({ error: `Failed to fetch ${pricesMode ? 'prices' : 'products'} from database` });
   }
 }

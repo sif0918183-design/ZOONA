@@ -1,5 +1,7 @@
 // Vercel API endpoint for image upload
-// Handles multipart form-data and uploads to ImageKit
+// Handles multipart form-data and uploads to ImageKit.
+// Also hosts image deletion (action=delete) to stay within the Hobby function limit.
+import { handleDeleteImage } from '../lib/delete-image.js';
 
 export default async function handler(req, res) {
   // 1. التحقق من النطاق (Allowed Origins)
@@ -53,6 +55,12 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.status(204).end();
     return;
+  }
+
+  const action = (req.query && req.query.action) ||
+    new URL(req.url, `http://${req.headers.host || 'localhost'}`).searchParams.get('action');
+  if (action === 'delete') {
+    return handleDeleteImage(req, res);
   }
 
   if (req.method !== 'POST') {

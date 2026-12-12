@@ -9,14 +9,14 @@ const root = mkdtempSync(join(tmpdir(), 'zoona-checkout-'));
 mkdirSync(join(root, 'api'), { recursive: true });
 mkdirSync(join(root, 'lib'), { recursive: true });
 writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
-copyFileSync('api/checkout.js', join(root, 'api', 'checkout.js'));
+copyFileSync('lib/checkout.js', join(root, 'lib', 'checkout.js'));
 copyFileSync('lib/allowed-origins.js', join(root, 'lib', 'allowed-origins.js'));
 
 process.env.SUPABASE_URL = 'https://example.supabase.co';
 process.env.SUPABASE_KEY = 'test-key';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
 
-const { default: handler } = await import(pathToFileURL(join(root, 'api', 'checkout.js')).href);
+const { handleCheckout } = await import(pathToFileURL(join(root, 'lib', 'checkout.js')).href);
 
 const KHARTOUM = { name: 'الخرطوم', type: 'cod', price: 20 };
 let products = [];
@@ -79,7 +79,7 @@ async function call(body) {
     body
   };
   const res = makeRes();
-  await handler(req, res);
+  await handleCheckout(req, res, { corsHandled: true });
   return res;
 }
 

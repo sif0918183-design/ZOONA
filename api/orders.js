@@ -1,7 +1,9 @@
 /**
  * Vercel API: /api/orders
  * Acts as a secure proxy for Supabase to hide keys and restrict access.
+ * Also hosts the server-authoritative checkout handler (action=checkout).
  */
+import { handleCheckout } from '../lib/checkout.js';
 
 export default async function handler(req, res) {
   // 1. Origin Restriction
@@ -65,6 +67,10 @@ export default async function handler(req, res) {
   const endpoint = fullUrl.searchParams.get('endpoint');
   const action = fullUrl.searchParams.get('action');
   const adminPassword = fullUrl.searchParams.get('adminPassword');
+
+  if (action === 'checkout') {
+    return handleCheckout(req, res, { corsHandled: true });
+  }
 
   // 3. Supabase Credentials from Environment Variables
   const SUPABASE_URL = process.env.SUPABASE_URL;

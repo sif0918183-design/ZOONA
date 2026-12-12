@@ -9,14 +9,12 @@ mkdirSync(join(root, 'api'), { recursive: true });
 mkdirSync(join(root, 'lib'), { recursive: true });
 writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
 copyFileSync('api/products.js', join(root, 'api', 'products.js'));
-copyFileSync('api/prices.js', join(root, 'api', 'prices.js'));
 copyFileSync('lib/allowed-origins.js', join(root, 'lib', 'allowed-origins.js'));
 
 process.env.SUPABASE_URL = 'https://example.supabase.co';
 process.env.SUPABASE_KEY = 'test-key';
 
 const { default: productsHandler } = await import(pathToFileURL(join(root, 'api', 'products.js')).href);
-const { default: pricesHandler } = await import(pathToFileURL(join(root, 'api', 'prices.js')).href);
 
 const products = [
   { id: 1, name: 'A', price: 150, old_price: 180, discount: 17, is_out_of_stock: false, updated_at: '2026-01-01T00:00:00Z' },
@@ -72,17 +70,17 @@ assert.equal(res.statusCode, 200);
 assert.equal(res.body.id, 1);
 assert.match(lastFetchUrl, /id=eq\.1/);
 
-res = await call(pricesHandler);
+res = await call(productsHandler, { query: { prices: '1' } });
 assert.equal(res.statusCode, 200);
 assert.match(res.headers['cache-control'], /no-store/);
 assert.equal(res.body.length, 2);
 assert.deepEqual(Object.keys(res.body[0]).sort(), ['discount', 'id', 'is_out_of_stock', 'old_price', 'price', 'updated_at'].sort());
 
-res = await call(pricesHandler, { query: { ids: '1' } });
+res = await call(productsHandler, { query: { prices: '1', ids: '1' } });
 assert.equal(res.statusCode, 200);
 assert.match(lastFetchUrl, /id=in\.\(1\)/);
 
-res = await call(pricesHandler, { query: { ids: 'abc' } });
+res = await call(productsHandler, { query: { prices: '1', ids: 'abc' } });
 assert.equal(res.statusCode, 400);
 
 console.log('products/prices endpoint tests passed');

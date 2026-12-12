@@ -1,6 +1,18 @@
 {
   "rewrites": [
     {
+      "source": "/api/prices",
+      "destination": "/api/products?prices=1"
+    },
+    {
+      "source": "/api/checkout",
+      "destination": "/api/orders?action=checkout"
+    },
+    {
+      "source": "/api/delete-image",
+      "destination": "/api/upload-image?action=delete"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap"
     },
