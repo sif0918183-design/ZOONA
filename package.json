@@ -1,4 +1,7 @@
 {
+  "scripts": {
+    "migrate:images": "node scripts/migrate-supabase-images.mjs"
+  },
   "devDependencies": {
     "playwright": "^1.63.0"
   }

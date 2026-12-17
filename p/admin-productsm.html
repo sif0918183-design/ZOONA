@@ -754,11 +754,12 @@ async function verifyAdminPassword(password) {
 function getTransformedImageUrl(url, width = 350, quality = 70) {
   if (!url) return '../assets/splash-logo.png';
 
-  // Only transform if it's a Supabase URL
-  if (url.includes('.supabase.co/storage/v1/object/public/')) {
-    let transformed = url.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/');
-    const separator = transformed.includes('?') ? '&' : '?';
-    return `${transformed}${separator}width=${width}&quality=${quality}&format=auto`;
+  // Supabase image transformation is a paid add-on and answers 403 on the free
+  // plan, so Supabase Storage URLs are used as-is. ImageKit resizing is free.
+  if (url.includes('ik.imagekit.io')) {
+    if (url.includes('tr=')) return url;
+    const separator = url.includes('?') ? '&' : '?';
+    return `${url}${separator}tr=w-${width},q-${quality}`;
   }
 
   // Optimize Pexels URLs
@@ -774,6 +775,19 @@ function getTransformedImageUrl(url, width = 350, quality = 70) {
   }
 
   return url;
+}
+
+// Falls back to the untouched image before the store logo, so a failed
+// optimization never hides a real product photo.
+function handleProductImageError(img) {
+  const original = img.getAttribute('data-original') || '';
+  if (original && !img.dataset.originalTried && original !== img.getAttribute('src')) {
+    img.dataset.originalTried = '1';
+    img.src = original;
+    return;
+  }
+  img.onerror = null;
+  img.src = '../assets/splash-logo.png';
 }
 
 let allProducts = [];
@@ -941,7 +955,7 @@ function renderProducts() {
     const optimizedImg = getTransformedImageUrl(p.image, 150, 70);
     return `
     <div class="prod-card" style="${p.is_hidden ? 'opacity:0.65; border:2px dashed var(--red);' : (p.is_out_of_stock ? 'opacity:0.8;' : '')}">
-      <img class="prod-img" src="${optimizedImg}" alt="${p.name}" loading="lazy" decoding="async" onerror="if (this.src !== '${p.image}') { this.src = '${p.image || '../assets/splash-logo.png'}'; } else { this.src = '../assets/splash-logo.png'; }">
+      <img class="prod-img" src="${optimizedImg}" data-original="${escapeHtml(p.image || '')}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" onerror="handleProductImageError(this)">
       ${p.is_hidden ? `<div class="prod-badge" style="background:#d32f2f; right:auto; left:8px;">مخفي</div>` : ''}
       ${p.is_out_of_stock ? `<div class="prod-badge" style="background:#666; right:auto; ${p.is_hidden ? 'left:60px;' : 'left:8px;'}">نفذت الكمية</div>` : ''}
       ${p.discount ? `<div class="prod-badge">-${p.discount}%</div>` : ''}
@@ -1099,7 +1113,7 @@ function renderImageGallery() {
 
   gallery.innerHTML = productImages.map((img, idx) => `
     <div class="img-gallery-item ${idx === 0 ? 'primary' : ''}">
-      <img src="${escapeHtml(getTransformedImageUrl(img.url, 200, 70))}" alt="صورة ${idx + 1}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='../assets/splash-logo.png';">
+      <img src="${escapeHtml(getTransformedImageUrl(img.url, 200, 70))}" data-original="${escapeHtml(img.url || '')}" alt="صورة ${idx + 1}" loading="lazy" decoding="async" onerror="handleProductImageError(this)">
       ${idx === 0 ? '<span class="primary-badge">رئيسية</span>' : ''}
       <div class="img-gallery-actions">
         ${idx > 0 ? `<button type="button" onclick="setPrimaryImage(${idx})" title="تعيين كرئيسية"><i class="fas fa-star"></i></button>` : ''}

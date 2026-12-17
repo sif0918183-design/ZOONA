@@ -1399,6 +1399,36 @@ function slugify(text) {
     .replace(/-+$/, '');            // Trim - from end
 }
 
+// Canonical product URLs: /slug, plus -id when two products share the same slug.
+let slugCounts = new Map();
+
+function rebuildSlugCounts() {
+  slugCounts = new Map();
+  allProductsRaw.forEach(p => {
+    const slug = slugify(p.name);
+    if (slug) slugCounts.set(slug, (slugCounts.get(slug) || 0) + 1);
+  });
+}
+
+function productPath(p) {
+  const slug = slugify(p.name);
+  if (!slug) return '/';
+  return (slugCounts.get(slug) || 0) > 1 ? `/${slug}-${p.id}` : `/${slug}`;
+}
+
+function findProductBySlug(slug) {
+  const pool = allProducts.length ? allProducts : allProductsRaw;
+  const exact = pool.filter(p => slugify(p.name) === slug);
+  if (exact.length === 1) return exact[0];
+
+  const suffix = slug.match(/^(.*)-(\d+)$/);
+  if (suffix) {
+    const byId = pool.find(p => String(p.id) === suffix[2]);
+    if (byId && slugify(byId.name) === suffix[1]) return byId;
+  }
+  return exact[0] || null;
+}
+
 // ── State ──
 let allProducts = [];
 let allProductsRaw = [];
@@ -1471,14 +1501,18 @@ function isProductOutOfStock(product) {
 }
 
 // ── Image Optimization Helper ──
-function getTransformedImageUrl(url, width = 350, quality = 70) {
-  if (!url) return 'assets/splash-logo.png';
+const PRODUCT_IMAGE_FALLBACK = 'assets/splash-logo.png';
 
-  // Only transform if it's a Supabase URL
-  if (url.includes('.supabase.co/storage/v1/object/public/')) {
-    let transformed = url.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/');
-    const separator = transformed.includes('?') ? '&' : '?';
-    return `${transformed}${separator}width=${width}&quality=${quality}&format=auto`;
+// Supabase image transformation (/storage/v1/render/image/...) is a paid add-on:
+// on the free plan it answers 403 FeatureNotEnabled, so Supabase Storage images
+// are served from the plain public object URL. ImageKit resizing is free of charge.
+function getTransformedImageUrl(url, width = 350, quality = 70) {
+  if (!url) return PRODUCT_IMAGE_FALLBACK;
+
+  if (url.includes('ik.imagekit.io')) {
+    if (url.includes('tr=')) return url;
+    const separator = url.includes('?') ? '&' : '?';
+    return `${url}${separator}tr=w-${width},q-${quality}`;
   }
 
   // Optimize Pexels URLs
@@ -1494,6 +1528,26 @@ function getTransformedImageUrl(url, width = 350, quality = 70) {
   }
 
   return url;
+}
+
+// Falls back to the untouched image before the store logo, so a failed
+// optimization never hides a real product photo.
+function handleProductImageError(img) {
+  const original = img.getAttribute('data-original') || '';
+  if (original && !img.dataset.originalTried && original !== img.getAttribute('src')) {
+    img.dataset.originalTried = '1';
+    img.src = original;
+    return;
+  }
+  img.onerror = null;
+  img.src = PRODUCT_IMAGE_FALLBACK;
+}
+
+function setModalImageSrc(img, url, width, quality) {
+  img.dataset.original = url || '';
+  delete img.dataset.originalTried;
+  img.onerror = function () { handleProductImageError(img); };
+  img.src = getTransformedImageUrl(url, width, quality);
 }
 
 // ── Init ──
@@ -1530,6 +1584,7 @@ async function loadProducts(forceRefresh = false) {
   const applyProducts = (products, source) => {
     allProductsRaw = Array.isArray(products) ? products : [];
     allProducts = allProductsRaw.filter(p => !p.is_hidden);
+    rebuildSlugCounts();
     filteredProducts = [...allProducts];
 
     // Even a network response may come from a CDN cache; only /api/prices is authoritative.
@@ -1540,6 +1595,8 @@ async function loadProducts(forceRefresh = false) {
     revalidateCartFromProducts({ removeMissing: source === 'network' });
     renderProducts(filteredProducts);
     checkUrlForProduct();
+    // Crawlers get a server-rendered product block; drop it once the app is up.
+    document.getElementById('ssr-product')?.remove();
   };
 
   try {
@@ -1782,7 +1839,7 @@ function renderProducts(products) {
     return `
     <div class="product-card" onclick="openModal(${p.id})">
       <div class="product-img-wrap">
-        <img src="${escapeHtml(optimizedImg)}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='assets/splash-logo.png';">
+        <img src="${escapeHtml(optimizedImg)}" data-original="${escapeHtml(primaryImg)}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" onerror="handleProductImageError(this)">
         ${p.discount ? `<div class="product-discount-badge">-${p.discount}%</div>` : ''}
         ${images.length > 1 ? `<div class="product-img-count"><i class="fas fa-images"></i> ${images.length}</div>` : ''}
       </div>
@@ -2105,9 +2162,9 @@ function renderSimilarProducts(product) {
   grid.innerHTML = similar.map(p => {
     const optimizedImg = getTransformedImageUrl(p.image, 350, 70);
     return `
-    <a href="/${slugify(p.name)}" class="similar-product-card" onclick="openModal(${p.id}); return false;">
+    <a href="${productPath(p)}" class="similar-product-card" onclick="openModal(${p.id}); return false;">
       <div class="similar-img-wrap">
-        <img src="${optimizedImg}" alt="${p.name}" loading="lazy" decoding="async" onerror="if (this.src !== '${p.image}') { this.src = '${p.image}'; } else { this.src = 'assets/splash-logo.png'; }">
+        <img src="${escapeHtml(optimizedImg)}" data-original="${escapeHtml(p.image || '')}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" onerror="handleProductImageError(this)">
       </div>
       <div class="similar-info">
         <div class="similar-name">${p.name}</div>
@@ -2126,14 +2183,10 @@ function openModal(id, fromPopState = false) {
   const images = normalizeProductImages(p);
   const primary = images[0] || 'assets/splash-logo.png';
   const modalImg = document.getElementById('modalImg');
-  modalImg.src = getTransformedImageUrl(primary, 600, 80);
   modalImg.alt = p.name || '';
   modalImg.setAttribute('loading', 'lazy');
   modalImg.setAttribute('decoding', 'async');
-  modalImg.onerror = function() {
-    this.onerror = null;
-    this.src = 'assets/splash-logo.png';
-  };
+  setModalImageSrc(modalImg, primary, 600, 80);
   renderModalGallery(images, p.name);
 
   document.getElementById('modalName').textContent = p.name;
@@ -2165,8 +2218,7 @@ function openModal(id, fromPopState = false) {
   if (pricesStale) refreshPrices({ silent: true, force: true });
 
   if (!fromPopState) {
-    const slug = slugify(p.name);
-    window.history.pushState({ productId: id, category: currentCategory }, p.name, '/' + slug);
+    window.history.pushState({ productId: id, category: currentCategory }, p.name, productPath(p));
     document.title = p.name + ' | ZOONA';
   }
 
@@ -2185,7 +2237,7 @@ function renderModalGallery(images, name) {
   el.style.display = 'flex';
   el.innerHTML = images.map((url, idx) => `
     <button type="button" class="modal-gallery-thumb ${idx === 0 ? 'active' : ''}" onclick="swapModalImage('${encodeURIComponent(url)}', this)" aria-label="صورة ${idx + 1}">
-      <img src="${escapeHtml(getTransformedImageUrl(url, 120, 70))}" alt="${escapeHtml(name)} - صورة ${idx + 1}" loading="lazy" decoding="async">
+      <img src="${escapeHtml(getTransformedImageUrl(url, 120, 70))}" data-original="${escapeHtml(url)}" alt="${escapeHtml(name)} - صورة ${idx + 1}" loading="lazy" decoding="async" onerror="handleProductImageError(this)">
     </button>
   `).join('');
 }
@@ -2194,7 +2246,7 @@ function swapModalImage(encodedUrl, el) {
   const url = decodeURIComponent(encodedUrl);
   const img = document.getElementById('modalImg');
   if (!img) return;
-  img.src = getTransformedImageUrl(url, 600, 80);
+  setModalImageSrc(img, url, 600, 80);
   img.alt = currentModalProduct ? (currentModalProduct.name || '') : '';
   document.querySelectorAll('.modal-gallery-thumb').forEach(t => t.classList.remove('active'));
   if (el) el.classList.add('active');
@@ -2298,10 +2350,10 @@ function checkUrlForProduct() {
     }
   }
 
-  // Handle Product URLs /slug
+  // Handle Product URLs /slug and /slug-id
   const slug = parts[parts.length - 1];
   if (slug) {
-    const product = allProducts.find(p => slugify(p.name) === slug);
+    const product = findProductBySlug(slug);
     if (product) {
       if (product.category) {
         const primaryCat = product.category.split('/')[0].trim();
@@ -2471,7 +2523,7 @@ function renderCart() {
       : '—';
     return `
     <div class="cart-item" ${isProductOutOfStock(item) ? 'style="border:1px solid #ffcdd2; background:#fffafa;"' : ''}>
-      <img src="${escapeHtml(optimizedImg)}" class="cart-item-img" alt="${escapeHtml(item.name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='assets/splash-logo.png';">
+      <img src="${escapeHtml(optimizedImg)}" data-original="${escapeHtml(item.image || '')}" class="cart-item-img" alt="${escapeHtml(item.name)}" loading="lazy" decoding="async" onerror="handleProductImageError(this)">
       <div class="cart-item-info">
         <div class="cart-item-name">${escapeHtml(item.name)} ${isProductOutOfStock(item) ? '<span style="color:#b71c1c;font-size:11px;">(نفدت الكمية)</span>' : ''}</div>
         <div class="cart-item-price">${priceText}</div>

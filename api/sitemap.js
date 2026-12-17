@@ -42,8 +42,42 @@ function slugify(text) {
     .replace(/-+$/, '');
 }
 
+function escapeXml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (m) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
+  }[m]));
+}
+
+function productImageUrls(product) {
+  let extras = product.additional_images;
+  if (typeof extras === 'string') {
+    try { extras = JSON.parse(extras); } catch { extras = []; }
+  }
+  if (!Array.isArray(extras)) extras = [];
+  const urls = [product.image, ...extras.map((item) => (typeof item === 'string' ? item : item && item.url))];
+  return [...new Set(urls.filter((url) => typeof url === 'string' && /^https?:\/\//i.test(url)))];
+}
+
+function slugCounts(products) {
+  const counts = new Map();
+  products.forEach((product) => {
+    const slug = slugify(product.name);
+    if (slug) counts.set(slug, (counts.get(slug) || 0) + 1);
+  });
+  return counts;
+}
+
+// Products sharing the first three words of their name need the id suffix,
+// otherwise two products would compete for the same URL.
+function productPath(product, counts) {
+  const slug = slugify(product.name);
+  if (!slug) return '';
+  return counts.get(slug) > 1 ? `/${slug}-${product.id}` : `/${slug}`;
+}
+
 export default async function handler(req, res) {
   const baseUrl = 'https://zoonasd.com';
+  const lastMod = new Date().toISOString().split('T')[0];
 
   const staticRoutes = [
     '/',
@@ -55,12 +89,12 @@ export default async function handler(req, res) {
   ];
 
   let dynamicCategoryRoutes = [];
-  let dynamicProductRoutes = [];
+  let productEntries = [];
   let internationalProductRoutes = [];
 
   try {
     // 1. Fetch local products
-    const fetchUrl = `${SUPABASE_URL}/rest/v1/products?select=name,category&order=id.desc`;
+    const fetchUrl = `${SUPABASE_URL}/rest/v1/products?select=id,name,category,image,additional_images,description,is_hidden,updated_at&order=id.desc`;
     const response = await fetch(fetchUrl, {
       headers: {
         'apikey': SUPABASE_KEY,
@@ -70,10 +104,18 @@ export default async function handler(req, res) {
 
     if (response.ok) {
       const products = await response.json();
+      const counts = slugCounts(products);
 
-      dynamicProductRoutes = products
-        .map(p => p.name ? `/${slugify(p.name)}` : '')
-        .filter(route => route !== '');
+      productEntries = products
+        .filter((product) => !product.is_hidden)
+        .map((product) => ({
+          route: productPath(product, counts),
+          title: product.name,
+          caption: product.description,
+          images: productImageUrls(product),
+          lastmod: product.updated_at ? String(product.updated_at).slice(0, 10) : lastMod
+        }))
+        .filter((entry) => entry.route !== '');
 
       const uniqueCategories = new Set();
       Object.keys(categorySlugs).forEach(cat => {
@@ -128,14 +170,12 @@ export default async function handler(req, res) {
   const allUniqueRoutes = Array.from(new Set([
     ...staticRoutes,
     ...dynamicCategoryRoutes,
-    ...dynamicProductRoutes,
     ...internationalProductRoutes
   ]));
 
-  const lastMod = new Date().toISOString().split('T')[0];
-
   const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9
         http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">
@@ -166,6 +206,17 @@ ${allUniqueRoutes.map(route => {
     <priority>${priority}</priority>
   </url>`;
 }).join('\n')}
+${productEntries.map((entry) => `  <url>
+    <loc>${baseUrl}${entry.route}</loc>
+    <lastmod>${entry.lastmod}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.9</priority>
+${entry.images.map((imageUrl) => `    <image:image>
+      <image:loc>${escapeXml(imageUrl)}</image:loc>
+      <image:title>${escapeXml(entry.title)}</image:title>
+      <image:caption>${escapeXml(String(entry.caption || '').replace(/\s+/g, ' ').slice(0, 200))}</image:caption>
+    </image:image>`).join('\n')}
+  </url>`).join('\n')}
 </urlset>`;
 
   res.setHeader('Content-Type', 'text/xml');

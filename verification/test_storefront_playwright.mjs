@@ -4,6 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright';
 
 const BASE = 'http://127.0.0.1:5000';
+const PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+let renderImageRequests = 0;
 
 const products = [
   {
@@ -36,12 +38,26 @@ const products = [
     is_out_of_stock: true,
     is_hidden: false,
     delivery_cities: [{ name: 'الخرطوم', type: 'cod', price: 20 }]
+  },
+  {
+    id: 3,
+    name: 'منتج صورته على سوبابيز',
+    price: 300,
+    image: 'https://images.example.supabase.co/storage/v1/object/public/products/3.jpg',
+    additional_images: [],
+    category: 'تجميل',
+    description: 'وصف المنتج',
+    warehouse: 'الخرطوم',
+    is_out_of_stock: false,
+    is_hidden: false,
+    delivery_cities: [{ name: 'الخرطوم', type: 'cod', price: 20 }]
   }
 ];
 
 const prices = [
   { id: 1, price: 150, old_price: 180, discount: 17, is_out_of_stock: false, updated_at: new Date().toISOString() },
-  { id: 2, price: 250, old_price: null, discount: null, is_out_of_stock: true, updated_at: new Date().toISOString() }
+  { id: 2, price: 250, old_price: null, discount: null, is_out_of_stock: true, updated_at: new Date().toISOString() },
+  { id: 3, price: 300, old_price: null, discount: null, is_out_of_stock: false, updated_at: new Date().toISOString() }
 ];
 
 function jsonResponse(body) {
@@ -67,11 +83,16 @@ async function newPage(browser, cartItems = []) {
       return route.continue();
     }
     if (url.startsWith('https://ik.imagekit.io/')) {
-      return route.fulfill({
-        status: 200,
-        contentType: 'image/png',
-        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
-      });
+      return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL_PNG });
+    }
+    if (url.startsWith('https://images.example.supabase.co/')) {
+      // Supabase image transformation is a paid add-on: on the free plan the
+      // render endpoint answers 403, so the storefront must not use it.
+      if (url.includes('/storage/v1/render/image/')) {
+        renderImageRequests += 1;
+        return route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"FeatureNotEnabled"}' });
+      }
+      return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL_PNG });
     }
     // Keep the test offline from third-party CDNs.
     return route.abort();
@@ -130,6 +151,14 @@ try {
   let firstPrice = await page.locator('.product-price').first().textContent();
   assert.match(firstPrice, /150/);
 
+  // 1b) Supabase Storage images load from the plain public object URL.
+  const sbCard = page.locator('.product-card', { hasText: 'منتج صورته على سوبابيز' });
+  const sbSrc = await sbCard.locator('img').getAttribute('src');
+  assert.match(sbSrc, /\/storage\/v1\/object\/public\//);
+  assert.doesNotMatch(sbSrc, /\/render\/image\//);
+  assert.equal(renderImageRequests, 0);
+  assert.equal(await sbCard.locator('img').evaluate((img) => img.naturalWidth > 0), true);
+
   // 2) Multiple images: badge + modal gallery + thumbnail swap.
   const firstCard = page.locator('.product-card').first();
   assert.match(await firstCard.locator('.product-img-count').textContent(), /3/);
@@ -141,7 +170,22 @@ try {
   const after = await page.locator('#modalImg').getAttribute('src');
   assert.notEqual(before, after);
   assert.match(after, /2\.jpg/);
+  assert.equal(new URL(page.url()).pathname, '/mntj-mtadd-alswr', 'opening a product must use the canonical slug URL');
   await page.evaluate(() => closeModal(null, true));
+
+  // 2b) Google-style deep links open the product itself, not the home page.
+  const deepPage = await newPage(browser);
+  await deepPage.goto(`${BASE}/mntj-mtadd-alswr`, { waitUntil: 'domcontentloaded' });
+  await deepPage.waitForSelector('#productModal.show', { timeout: 15000 });
+  assert.match(await deepPage.locator('#modalName').textContent(), /منتج متعدد الصور/);
+
+  const idDeepPage = await newPage(browser);
+  await idDeepPage.goto(`${BASE}/mntj-nfd-2`, { waitUntil: 'domcontentloaded' });
+  await idDeepPage.waitForSelector('#productModal.show', { timeout: 15000 });
+  assert.match(await idDeepPage.locator('#modalName').textContent(), /منتج نفد/,
+    'the -id suffix must resolve to that exact product');
+  await deepPage.close();
+  await idDeepPage.close();
 
   // 3) Out-of-stock product is not orderable.
   const oosCard = page.locator('.product-card', { hasText: 'منتج نفد' });

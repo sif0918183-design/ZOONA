@@ -17,6 +17,8 @@ Endpoint tests (no browser):
 ```bash
 node verification/test_checkout_endpoint.mjs
 node verification/test_admin_product_images.mjs
+node verification/test_imagekit_lookup.mjs
+node verification/test_seo_pages.mjs
 node verification/test_products_and_prices.mjs
 ```
 
@@ -35,13 +37,37 @@ node verification/test_admin_ui_playwright.mjs
 - `/api/prices` is the authoritative price/stock feed. It is a rewrite to `/api/products?prices=1` and is always `no-store`; the storefront must not trust prices from `localStorage`, `/api/products`, or the service worker.
 - `/api/checkout` is a rewrite to `/api/orders?action=checkout`, which runs `lib/checkout.js`. It is the only public order-creation path: it reads prices/stock/delivery cities from Supabase, rejects out-of-stock items, validates coupons server-side, and returns `409 PRICE_CHANGED` with a quote when the browser total is stale. `api/orders.js` no longer allows public POST/PATCH on `orders` or `order_products`.
 - Multi-image products: `products.image` + `products.image_file_id` (primary), `products.additional_images` JSONB array of `{ url, fileId }` (up to 8 total). Admin UI: `p/admin-productsm.html`; storefront gallery: `index.html` product modal.
+- `lib/imagekit.js#findImageKitFileIdByUrl` matches ImageKit files by the tail of the URL path, because the account id (`ik.imagekit.io/<accountId>/...`) is part of the path. A wrong `IMAGEKIT_URL_ENDPOINT` therefore cannot orphan files when an admin removes an image.
 - ImageKit cleanup is best-effort: `api/admin-products.js` deletes removed images after a successful save/delete; `/api/delete-image` is a rewrite to `/api/upload-image?action=delete` and handles unsaved uploads.
+- Never rewrite image URLs to Supabase's `/storage/v1/render/image/` endpoint. Image transformation is a paid add-on, and on the free plan it answers `403 FeatureNotEnabled`, so the browser showed `assets/splash-logo.png` instead of the photo. `getTransformedImageUrl()` in `index.html` and `p/admin-productsm.html` keeps Supabase Storage URLs as-is and adds `?tr=w-…,q-…` only for ImageKit files; `handleProductImageError()` retries the untouched URL before the logo. All product images now live on ImageKit (`ik.imagekit.io/lnvt9u16y7`); the old Supabase objects are kept as a backup but no longer served, so image egress from Supabase is zero.
+
+## Search visibility (Google Images)
+
+- `/sitemap.xml` (`api/sitemap.js`) is an image sitemap: every visible product URL carries `<image:loc>` + `<image:title>` (product name) + `<image:caption>` for the primary and extra photos, and its own `<lastmod>` from `products.updated_at`. Hidden products are excluded. Keep the `xmlns:image` namespace, otherwise Google ignores the image entries.
+- Product URLs are `/<slug>` where the slug is the first three words of the name transliterated to Latin. When two products share that slug, both get `-<id>` (`/smaat-twq-laslkyt-246`); `api/og.js` and `index.html` resolve both forms, and the canonical tag always points at the id-suffixed URL. Counts are computed over all products, hidden ones included, so client and server agree.
+- `api/og.js` renders a crawler-only product page (dynamic rendering, content identical to the SPA modal): a `<main id="ssr-product">` block with `<h1>`, `<img>` per photo with the product name as `alt`, price, and a link back to the product URL, plus `Product` + `BreadcrumbList` JSON-LD, `og:type=product`, and `robots: index,follow,max-image-preview:large`. Browsers still receive the plain SPA shell, so the Supabase product query only runs for crawlers. Hidden products get `noindex` and no block.
+- The canonical tag replaces the shell's `<link rel="canonical">`; never append a second one.
 
 ## Database
 
 Run `product_images_and_pricing_setup.sql` in the Supabase SQL editor. It adds the image columns, `updated_at`, and a trigger that refreshes `updated_at` on every product update.
 
 Required Vercel environment variables: `SUPABASE_URL`, `SUPABASE_KEY`, optional `SUPABASE_SERVICE_ROLE_KEY`, `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_URL_ENDPOINT`.
+
+## Migrating legacy Supabase images to ImageKit
+
+`scripts/migrate-supabase-images.mjs` copies product images still hosted on Supabase Storage to ImageKit and repoints `products.image` / `products.additional_images`. It needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `IMAGEKIT_PRIVATE_KEY` and `IMAGEKIT_URL_ENDPOINT`:
+
+```bash
+node scripts/migrate-supabase-images.mjs --check                 # credentials + pending count
+node scripts/migrate-supabase-images.mjs                         # dry run, downloads only
+node scripts/migrate-supabase-images.mjs --apply                 # upload + update rows
+node scripts/migrate-supabase-images.mjs --apply --ids=21,34     # single products
+node scripts/migrate-supabase-images.mjs --apply --delete-source # also delete the Supabase copies
+```
+
+It is idempotent: rows already pointing at ImageKit are skipped, uploads use deterministic names (`migrated_p<id>_<slot>.<ext>`), and each product is patched once. A JSON report is written to `migration-report.json` (git-ignored).
+
 
 ## Deployment
 

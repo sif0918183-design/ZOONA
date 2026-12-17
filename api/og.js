@@ -53,6 +53,56 @@ function slugify(text) {
     .replace(/-+$/, '');            // Trim - from end
 }
 
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (m) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[m]));
+}
+
+function slugCounts(products) {
+  const counts = new Map();
+  products.forEach((product) => {
+    const slug = slugify(product.name);
+    if (slug) counts.set(slug, (counts.get(slug) || 0) + 1);
+  });
+  return counts;
+}
+
+function productImagesOf(product) {
+  const extras = Array.isArray(product.additional_images)
+    ? product.additional_images.map((item) => (typeof item === 'string' ? item : item && item.url))
+    : [];
+  return [...new Set([product.image, ...extras].filter((url) => typeof url === 'string' && url))];
+}
+
+// Resolves /slug and /slug-<id> (the suffix is used when two products share a slug).
+function resolveProduct(products, slug) {
+  const exact = products.filter((product) => slugify(product.name) === slug);
+  if (exact.length === 1) return exact[0];
+
+  const suffix = slug.match(/^(.*)-(\d+)$/);
+  if (suffix) {
+    const byId = products.find((product) => String(product.id) === suffix[2]);
+    if (byId && slugify(byId.name) === suffix[1]) return byId;
+  }
+  return exact[0] || null;
+}
+
+function renderProductBlock(product, images, canonicalSlug) {
+  const price = Number(product.price || 0).toLocaleString('en-US');
+  const gallery = images.slice(0, 4).map((src, index) => `<img src="${escapeHtml(src)}" alt="${escapeHtml(product.name)}${index > 0 ? ` - صورة ${index + 1}` : ''}" width="600" height="600" loading="eager" decoding="async" style="width:100%;max-width:320px;height:auto;border-radius:14px;border:1px solid #eee;object-fit:cover;">`).join('');
+  const summary = String(product.description || '').replace(/\s+/g, ' ').slice(0, 400);
+
+  return `<main id="ssr-product" dir="rtl" style="max-width:720px;margin:0 auto;padding:20px 16px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1a1a1a;">
+  <h1 style="font-size:22px;line-height:1.5;margin:0 0 12px;">${escapeHtml(product.name)}</h1>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">${gallery}</div>
+  <p style="font-size:20px;font-weight:700;color:#D32F2F;margin:0 0 8px;">${escapeHtml(price)} ج.س</p>
+  <p style="font-size:14px;margin:0 0 12px;color:#555;">${product.is_out_of_stock ? 'غير متوفر حاليًا' : 'متوفر — دفع عند الاستلام وتوصيل لكل الولايات'}</p>
+  <p style="font-size:15px;line-height:1.8;margin:0 0 18px;">${escapeHtml(summary)}</p>
+  <a href="/${escapeHtml(canonicalSlug)}" style="display:inline-block;background:#D32F2F;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:700;">اطلب الآن من متجر زونا</a>
+</main>`;
+}
+
 let productsCache = null;
 let cacheTime = 0;
 let indexHtmlCache = null;
@@ -79,7 +129,7 @@ async function getProducts() {
     return productsCache;
   }
   try {
-    const fetchUrl = `${url}/rest/v1/products?select=id,name,category,image,additional_images,description,price,is_out_of_stock&order=id.desc`;
+    const fetchUrl = `${url}/rest/v1/products?select=id,name,category,image,additional_images,description,price,is_out_of_stock,is_hidden&order=id.desc`;
     const res = await fetch(fetchUrl, {
       headers: {
         'apikey': key,
@@ -121,6 +171,9 @@ export default async function handler(req, res) {
   let image = "https://zoonasd.com/assets/splash-logo.png";
   let url = `https://zoonasd.com${fullPath}`;
   let jsonLd = null;
+  let breadcrumbLd = null;
+  let bodyBlock = '';
+  let robots = '';
 
   const products = await getProducts();
 
@@ -136,39 +189,50 @@ export default async function handler(req, res) {
       description = `تسوق أحدث منتجات ${catName} في متجر زونا السودان. جودة عالية، أفضل الأسعار وتوصيل سريع لكل السودان.`;
     }
   } else if (parts.length === 1) {
-    const slug = parts[0];
-    const product = products.find(p => slugify(p.name) === slug);
+    const product = resolveProduct(products, parts[0]);
     if (product) {
+      const slug = slugify(product.name);
+      const counts = slugCounts(products);
+      const canonicalSlug = counts.get(slug) > 1 ? `${slug}-${product.id}` : slug;
+      url = `https://zoonasd.com/${canonicalSlug}`;
       title = `${product.name} | متجر زونا السودان`;
       description = product.description ? product.description.substring(0, 160).replace(/\n/g, ' ') : description;
 
-      const extras = Array.isArray(product.additional_images)
-        ? product.additional_images.map((item) => (typeof item === 'string' ? item : item && item.url)).filter(Boolean)
-        : [];
-      const productImages = [...new Set([product.image, ...extras].filter(Boolean))];
+      const productImages = productImagesOf(product);
       image = productImages[0] || image;
+      robots = product.is_hidden ? 'noindex,follow' : 'index,follow,max-image-preview:large,max-snippet:-1';
 
-      // JSON-LD Product Schema
-      jsonLd = {
-        "@context": "https://schema.org/",
-        "@type": "Product",
-        "name": product.name,
-        "image": productImages,
-        "description": product.description,
-        "sku": `ZOONA-${product.id}`,
-        "offers": {
-          "@type": "Offer",
+      if (!product.is_hidden) {
+        jsonLd = {
+          "@context": "https://schema.org/",
+          "@type": "Product",
+          "name": product.name,
           "url": url,
-          "priceCurrency": "SDG",
-          "price": product.price,
-          "itemCondition": "https://schema.org/NewCondition",
-          "availability": product.is_out_of_stock ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
-          "seller": {
-            "@type": "Organization",
-            "name": "ZOONA"
+          "image": productImages,
+          "description": product.description,
+          "sku": `ZOONA-${product.id}`,
+          "category": product.category || undefined,
+          "brand": { "@type": "Brand", "name": "ZOONA" },
+          "offers": {
+            "@type": "Offer",
+            "url": url,
+            "priceCurrency": "SDG",
+            "price": Number(product.price || 0),
+            "itemCondition": "https://schema.org/NewCondition",
+            "availability": product.is_out_of_stock ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
+            "seller": { "@type": "Organization", "name": "ZOONA" }
           }
-        }
-      };
+        };
+        breadcrumbLd = {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            { "@type": "ListItem", "position": 1, "name": "الرئيسية", "item": "https://zoonasd.com/" },
+            { "@type": "ListItem", "position": 2, "name": product.name, "item": url }
+          ]
+        };
+        bodyBlock = renderProductBlock(product, productImages, canonicalSlug);
+      }
     }
   }
 
@@ -177,46 +241,65 @@ export default async function handler(req, res) {
     image = image.replace(/w=400/g, 'w=1200');
   }
 
-  // Determine image dimensions
-  const imageWidth = (image && image.includes('splash-logo.png')) ? "512" : "1200";
-  const imageHeight = (image && image.includes('splash-logo.png')) ? "512" : "630";
+  // Product photos have unknown aspect ratios, so only the logo declares dimensions.
+  const isLogo = Boolean(image && image.includes('splash-logo.png'));
 
   const esc = (str) => str.replace(/[&<>"']/g, (m) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[m]));
 
   const replacements = {
+    'og:type': jsonLd ? 'product' : 'website',
     'og:title': title,
     'og:description': description,
     'og:image': image,
-    'og:image:width': imageWidth,
-    'og:image:height': imageHeight,
     'og:url': url,
     'twitter:title': title,
     'twitter:description': description,
     'twitter:image': image,
-    'twitter:image:width': imageWidth,
-    'twitter:image:height': imageHeight,
-    'twitter:url': url,
+    'twitter:url': url
   };
+
+  if (isLogo) {
+    replacements['og:image:width'] = '512';
+    replacements['og:image:height'] = '512';
+    replacements['twitter:image:width'] = '512';
+    replacements['twitter:image:height'] = '512';
+  }
 
   for (const [prop, val] of Object.entries(replacements)) {
     const regex = new RegExp(`<meta property="${prop}" content="[^"]*">`, 'g');
     html = html.replace(regex, `<meta property="${prop}" content="${esc(val)}">`);
   }
 
+  if (!isLogo) {
+    html = html.replace(/\s*<meta property="(?:og|twitter):image:(?:width|height)" content="[^"]*">/g, '');
+  }
+
   html = html.replace(/<title>[^<]*<\/title>/g, `<title>${esc(title)}</title>`);
   html = html.replace(/<meta name="description" content="[^"]*">/g, `<meta name="description" content="${esc(description)}">`);
 
-  // Inject Canonical Tag
+  // Replace the shell's canonical instead of adding a second one.
   const canonicalTag = `<link rel="canonical" href="${esc(url)}">`;
-  html = html.replace('</head>', `${canonicalTag}\n</head>`);
+  if (/<link rel="canonical"/.test(html)) {
+    html = html.replace(/<link rel="canonical"[^>]*>/, canonicalTag);
+  } else {
+    html = html.replace('</head>', `${canonicalTag}\n</head>`);
+  }
 
   // Inject JSON-LD
-  if (jsonLd) {
-    const jsonLdString = JSON.stringify(jsonLd).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
-    const jsonLdTag = `<script type="application/ld+json">${jsonLdString}</script>`;
-    html = html.replace('</head>', `${jsonLdTag}\n</head>`);
+  for (const data of [jsonLd, breadcrumbLd]) {
+    if (!data) continue;
+    const jsonLdString = JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+    html = html.replace('</head>', `<script type="application/ld+json">${jsonLdString}</script>\n</head>`);
+  }
+
+  if (robots) {
+    html = html.replace('</head>', `<meta name="robots" content="${robots}">\n<meta property="og:image:alt" content="${esc(title)}">\n</head>`);
+  }
+
+  if (bodyBlock) {
+    html = html.replace(/<body([^>]*)>/, (match, attrs) => `<body${attrs}>${bodyBlock}`);
   }
 
   res.setHeader('Content-Type', 'text/html');
