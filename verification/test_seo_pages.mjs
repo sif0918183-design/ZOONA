@@ -148,10 +148,18 @@ assert.match(hiddenRes.body, /<meta name="robots" content="noindex,follow">/);
 assert.doesNotMatch(hiddenRes.body, /<main id="ssr-product"/, 'hidden products must not render a landing block');
 assert.doesNotMatch(hiddenRes.body, /"@type":"Product"/);
 
-// ── Browsers still get the untouched app shell ──
-const shellRes = makeRes();
-await ogHandler({ method: 'GET', headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' }, query: { path: '/saat-smart-bshryht' } }, shellRes);
-assert.doesNotMatch(shellRes.body, /<main id="ssr-product"/);
-assert.match(shellRes.body, /<link rel="canonical" href="https:\/\/zoonasd\.com\/">/);
+// ── One HTML for every user agent: Vercel caches per URL, not per user agent ──
+const browserRes = makeRes();
+await ogHandler({ method: 'GET', headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' }, query: { path: '/saat-smart-bshryht' } }, browserRes);
+assert.equal(browserRes.body, pageRes.body, 'crawlers and browsers must receive identical HTML');
+assert.match(browserRes.body, /<script>var ssrProduct=document\.getElementById\('ssr-product'\);if\(ssrProduct\)ssrProduct\.style\.display='none';<\/script>/,
+  'the server-rendered block must be hidden as soon as scripts run');
+
+// ── The home page keeps the store title and root canonical ──
+const homeRes = makeRes();
+await ogHandler({ method: 'GET', headers: {}, query: { path: '/' } }, homeRes);
+assert.match(homeRes.body, /<title>ZOONA - متجر إلكتروني سوداني<\/title>/);
+assert.match(homeRes.body, /<link rel="canonical" href="https:\/\/zoonasd\.com\/">/);
+assert.doesNotMatch(homeRes.body, /<main id="ssr-product"/);
 
 console.log('seo page tests passed');

@@ -4,14 +4,6 @@ import path from 'path';
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 
-const BOT_USER_AGENTS = [
-  'facebookexternalhit', 'Twitterbot', 'WhatsApp', 'LinkedInBot', 'Googlebot', 'bingbot',
-  'Pinterest', 'Discordbot', 'TelegramBot', 'Slackbot', 'google-structured-data-testing-tool',
-  'Slack-ImgProxy', 'Slackbot-LinkExpanding', 'Embedly', 'ShowyouBot', 'outbrain',
-  'pinterest/0.', 'BingPreview', 'Mediapartners-Google', 'proximic', 'vkShare',
-  'W3C_Validator', 'redditbot', 'Applebot', 'Baiduspider', 'SiteAnalyzer',
-  'SiteExplorer', 'YandexBot', 'Sogou', 'SkypeShell', 'ia_archiver'
-];
 
 const categorySlugs = {
   'الكل': 'all',
@@ -100,7 +92,8 @@ function renderProductBlock(product, images, canonicalSlug) {
   <p style="font-size:14px;margin:0 0 12px;color:#555;">${product.is_out_of_stock ? 'غير متوفر حاليًا' : 'متوفر — دفع عند الاستلام وتوصيل لكل الولايات'}</p>
   <p style="font-size:15px;line-height:1.8;margin:0 0 18px;">${escapeHtml(summary)}</p>
   <a href="/${escapeHtml(canonicalSlug)}" style="display:inline-block;background:#D32F2F;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:700;">اطلب الآن من متجر زونا</a>
-</main>`;
+</main>
+<script>var ssrProduct=document.getElementById('ssr-product');if(ssrProduct)ssrProduct.style.display='none';</script>`;
 }
 
 let productsCache = null;
@@ -147,22 +140,10 @@ async function getProducts() {
   return productsCache || [];
 }
 
-function isBot(ua) {
-  if (!ua) return false;
-  return BOT_USER_AGENTS.some(bot => ua.toLowerCase().includes(bot.toLowerCase()));
-}
-
 export default async function handler(req, res) {
-  const userAgent = req.headers['user-agent'] || '';
   const reqPathQuery = req.query.path || '/';
   const fullPath = decodeURIComponent(reqPathQuery);
   const htmlBase = getIndexHtml();
-
-  if (!isBot(userAgent)) {
-     res.setHeader('Content-Type', 'text/html');
-     res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
-     return res.status(200).send(htmlBase);
-  }
 
   let html = htmlBase;
   const parts = fullPath.split('/').filter(p => p.length > 0);
