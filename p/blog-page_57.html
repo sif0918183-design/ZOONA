@@ -831,6 +831,10 @@
                     <input type="password" id="loginPassword" required placeholder="أدخل كلمة المرور" autocomplete="current-password">
                 </div>
                 
+                <div class="form-group">
+                    <div id="loginTurnstile" class="cf-turnstile"></div>
+                </div>
+
                 <button type="submit" class="btn btn-primary">
                     <i class="fas fa-sign-in-alt"></i> دخول إلى اللوحة
                 </button>
@@ -894,7 +898,32 @@
                 <a href="https://chat.whatsapp.com/BKxjimFZcs2IJ3wQl6UYNL?s=cl&p=a&ilr=4" target="_blank" rel="noopener noreferrer" class="whatsapp-group-btn" style="margin-top: 0;">
                     <i class="fab fa-whatsapp" style="font-size: 1.1rem;"></i> الانضمام لقروب مسوقين زونا
                 </a>
+                <button class="guide-open-btn" style="margin-top: 0;" onclick="togglePasswordCard()">
+                    <i class="fas fa-key"></i> تغيير كلمة المرور
+                </button>
             </div>
+        </div>
+
+        <div id="passwordCard" style="display: none; background: #fff; border-radius: 15px; padding: 20px; margin: 20px auto; max-width: 520px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); text-align: right;">
+            <h3 style="margin-bottom: 15px; color: #333;"><i class="fas fa-lock"></i> تغيير كلمة المرور</h3>
+            <div class="form-group">
+                <input type="password" id="currentPassword" placeholder="كلمة المرور الحالية" autocomplete="current-password">
+            </div>
+            <div class="form-group">
+                <input type="password" id="newPassword" placeholder="كلمة المرور الجديدة (6 أحرف على الأقل)" autocomplete="new-password">
+            </div>
+            <div class="form-group">
+                <input type="password" id="confirmPassword" placeholder="تأكيد كلمة المرور الجديدة" autocomplete="new-password">
+            </div>
+            <div style="display: flex; gap: 10px;">
+                <button class="btn btn-primary" onclick="submitPasswordChange()">
+                    <i class="fas fa-save"></i> حفظ
+                </button>
+                <button class="btn" style="background: #6c757d; color: #fff;" onclick="togglePasswordCard()">
+                    إلغاء
+                </button>
+            </div>
+            <div id="passwordMessage"></div>
         </div>
 
         <div class="stats-grid">
@@ -1361,7 +1390,9 @@ function generateAffiliateId(fullName) {
 }
 
 let turnstileWidgetId = null;
+let loginTurnstileWidgetId = null;
 let currentTurnstileSiteKey = '';
+let turnstileRetries = 0;
 
 async function initTurnstile() {
     try {
@@ -1381,37 +1412,74 @@ async function initTurnstile() {
         currentTurnstileSiteKey = '1x00000000000000000000AA';
     }
     renderTurnstileWidget();
+    renderLoginTurnstile();
 }
 
 function renderTurnstileWidget() {
-    const container = document.getElementById('turnstileContainer');
-    if (!container || !currentTurnstileSiteKey) return;
+    const id = renderTurnstileInto('#turnstileContainer', turnstileWidgetId);
+    if (id === null) {
+        retryTurnstile(renderTurnstileWidget, '#turnstileContainer');
+        return;
+    }
+    turnstileWidgetId = id;
+}
 
-    container.setAttribute('data-sitekey', currentTurnstileSiteKey);
-    container.setAttribute('data-appearance', 'always');
+function renderLoginTurnstile() {
+    const id = renderTurnstileInto('#loginTurnstile', loginTurnstileWidgetId);
+    if (id === null) {
+        retryTurnstile(renderLoginTurnstile, '#loginTurnstile');
+        return;
+    }
+    loginTurnstileWidgetId = id;
+}
 
-    if (window.turnstile && typeof window.turnstile.render === 'function') {
-        try {
-            if (turnstileWidgetId !== null && typeof window.turnstile.remove === 'function') {
-                try { window.turnstile.remove(turnstileWidgetId); } catch(e) {}
-                turnstileWidgetId = null;
-            }
-            container.innerHTML = '';
-            turnstileWidgetId = window.turnstile.render('#turnstileContainer', {
-                sitekey: currentTurnstileSiteKey,
-                theme: 'light',
-                appearance: 'always',
-                'error-callback': function(errorCode) {
-                    console.error('Turnstile error code:', errorCode);
-                }
-            });
-        } catch (e) {
-            console.error('Turnstile render exception:', e);
-        }
-    } else {
-        setTimeout(renderTurnstileWidget, 300);
+function retryTurnstile(render, selector) {
+    if (turnstileRetries < 40) {
+        turnstileRetries++;
+        setTimeout(render, 300);
+        return;
+    }
+    const container = document.querySelector(selector);
+    if (container) {
+        container.innerHTML = '<div class="message error" style="margin:0;">تعذّر تحميل التحقق البشري، حدّث الصفحة</div>';
     }
 }
+
+function renderTurnstileInto(selector, existingId) {
+    const container = document.querySelector(selector);
+    if (!container || !currentTurnstileSiteKey) return existingId;
+    if (!window.turnstile || typeof window.turnstile.render !== 'function') return null;
+
+    try {
+        if (existingId !== null && typeof window.turnstile.remove === 'function') {
+            try { window.turnstile.remove(existingId); } catch (e) {}
+        }
+        container.innerHTML = '';
+        return window.turnstile.render(selector, {
+            sitekey: currentTurnstileSiteKey,
+            theme: 'light',
+            appearance: 'always',
+            'error-callback': function(errorCode) {
+                console.error('Turnstile error code:', errorCode);
+            }
+        });
+    } catch (e) {
+        console.error('Turnstile render exception:', e);
+        return existingId;
+    }
+}
+
+function turnstileTokenFor(widgetId) {
+    if (!window.turnstile || widgetId === null || typeof window.turnstile.getResponse !== 'function') return '';
+    return window.turnstile.getResponse(widgetId) || '';
+}
+
+function resetTurnstile(widgetId) {
+    if (window.turnstile && widgetId !== null && typeof window.turnstile.reset === 'function') {
+        try { window.turnstile.reset(widgetId); } catch (e) {}
+    }
+}
+
 
 async function registerAffiliate(affiliateData) {
     try {
@@ -1450,19 +1518,23 @@ const LOGIN_ERRORS = {
     'Auth fetch failed': 'تعذّر التحقق من الحساب، حاول لاحقًا'
 };
 
-async function loginAffiliate(affiliateId, password) {
+async function loginAffiliate(affiliateId, password, turnstileToken) {
     try {
         // التحقق من خلال الـ API Proxy لضمان الخصوصية
         const response = await fetch(`${API_URL}?action=login_affiliate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ affiliateId, password })
+            body: JSON.stringify({ affiliateId, password, turnstileToken })
         });
-        
+
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(LOGIN_ERRORS[result.error] || result.error || 'فشل تسجيل الدخول');
+            const message = LOGIN_ERRORS[result.error] || result.error || 'فشل تسجيل الدخول';
+            const remaining = (typeof result.remainingAttempts === 'number' && result.remainingAttempts > 0)
+                ? ` (المحاولات المتبقية: ${result.remainingAttempts})`
+                : '';
+            throw new Error(message + remaining);
         }
 
         return {
@@ -1473,14 +1545,15 @@ async function loginAffiliate(affiliateId, password) {
 
     } catch (error) {
         console.error('خطأ في تسجيل الدخول:', error);
-        return { 
-            success: false, 
+        return {
+            success: false,
             message: error.message === 'Failed to fetch'
                 ? 'تعذّر الاتصال بالخادم، تحقق من الإنترنت وحاول مرة أخرى'
                 : (error.message || 'حدث خطأ غير متوقع أثناء تسجيل الدخول')
         };
     }
 }
+
 
 async function getAffiliateData(affiliateId) {
     try {
@@ -1682,6 +1755,8 @@ function showAuthTab(tabName) {
 
     if (tabName === 'register') {
         initTurnstile();
+    } else if (loginTurnstileWidgetId === null) {
+        renderLoginTurnstile();
     }
 }
 
@@ -2097,28 +2172,121 @@ function showMessage(type, text) {
     }, 5000);
 }
 
+// ========== تغيير كلمة المرور ==========
+
+function togglePasswordCard() {
+    const card = document.getElementById('passwordCard');
+    const willShow = card.style.display === 'none' || !card.style.display;
+    card.style.display = willShow ? 'block' : 'none';
+
+    if (willShow) {
+        document.getElementById('passwordMessage').innerHTML = '';
+        ['currentPassword', 'newPassword', 'confirmPassword'].forEach((id) => {
+            document.getElementById(id).value = '';
+        });
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+}
+
+async function changeAffiliatePassword(affiliateId, currentPassword, newPassword) {
+    try {
+        const response = await fetch(`${API_URL}?action=change_affiliate_password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ affiliateId, currentPassword, newPassword })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            const message = LOGIN_ERRORS[result.error] || result.error || 'فشل تغيير كلمة المرور';
+            const remaining = (typeof result.remainingAttempts === 'number' && result.remainingAttempts > 0)
+                ? ` (المحاولات المتبقية: ${result.remainingAttempts})`
+                : '';
+            throw new Error(message + remaining);
+        }
+
+        return { success: true, message: result.message || 'تم تغيير كلمة المرور بنجاح' };
+    } catch (error) {
+        console.error('خطأ في تغيير كلمة المرور:', error);
+        return {
+            success: false,
+            message: error.message === 'Failed to fetch'
+                ? 'تعذّر الاتصال بالخادم، تحقق من الإنترنت وحاول مرة أخرى'
+                : (error.message || 'حدث خطأ غير متوقع أثناء تغيير كلمة المرور')
+        };
+    }
+}
+
+async function submitPasswordChange() {
+    const messageDiv = document.getElementById('passwordMessage');
+    const session = checkSession();
+    if (!session) {
+        messageDiv.innerHTML = '<div class="message error">انتهت الجلسة، سجّل الدخول من جديد</div>';
+        return;
+    }
+
+    const currentPassword = document.getElementById('currentPassword').value;
+    const newPassword = document.getElementById('newPassword').value;
+    const confirmPassword = document.getElementById('confirmPassword').value;
+
+    if (!currentPassword || !newPassword) {
+        messageDiv.innerHTML = '<div class="message error">أدخل كلمة المرور الحالية والجديدة</div>';
+        return;
+    }
+    if (newPassword.length < 6) {
+        messageDiv.innerHTML = '<div class="message error">كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل</div>';
+        return;
+    }
+    if (newPassword !== confirmPassword) {
+        messageDiv.innerHTML = '<div class="message error">كلمتا المرور غير متطابقتين</div>';
+        return;
+    }
+
+    messageDiv.innerHTML = '<div class="message" style="background: #e2f0ff; color: #004085;">جاري حفظ كلمة المرور...</div>';
+
+    const result = await changeAffiliatePassword(session.id, currentPassword, newPassword);
+
+    if (result.success) {
+        messageDiv.innerHTML = '<div class="message" style="background: #d4edda; color: #155724;">تم تغيير كلمة المرور بنجاح. استخدم كلمة المرور الجديدة في الدخول القادم.</div>';
+        ['currentPassword', 'newPassword', 'confirmPassword'].forEach((id) => {
+            document.getElementById(id).value = '';
+        });
+    } else {
+        messageDiv.innerHTML = `<div class="message error">${result.message}</div>`;
+    }
+}
+
+
 // ========== معالجة النماذج ==========
 
 document.getElementById('loginForm').addEventListener('submit', async function(e) {
     e.preventDefault();
-    
+
     const affiliateId = document.getElementById('loginId').value.trim();
     const password = document.getElementById('loginPassword').value;
     const messageDiv = document.getElementById('loginMessage');
-    
-    // إظهار رسالة تحميل
+
+    const turnstileToken = turnstileTokenFor(loginTurnstileWidgetId);
+    if (!turnstileToken) {
+        messageDiv.innerHTML = '<div class="message error">يرجى إكمال التحقق البشري أولًا</div>';
+        return;
+    }
+
     messageDiv.innerHTML = '<div class="message" style="background: #e2f0ff; color: #004085;">جاري تسجيل الدخول...</div>';
-    
-    const result = await loginAffiliate(affiliateId, password);
-    
+
+    const result = await loginAffiliate(affiliateId, password, turnstileToken);
+
     if (result.success) {
         setUserSession(result.affiliate);
         showDashboard();
         showMessage('success', 'تم تسجيل الدخول بنجاح!');
     } else {
         messageDiv.innerHTML = `<div class="message error">${result.message}</div>`;
+        resetTurnstile(loginTurnstileWidgetId);
     }
 });
+
 
 document.getElementById('registerForm').addEventListener('submit', async function(e) {
     e.preventDefault();

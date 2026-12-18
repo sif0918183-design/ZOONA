@@ -2029,7 +2029,7 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
             }
 
             async function resetAffiliatePassword(affiliateId) {
-                const entered = prompt(`كلمة مرور جديدة للمسوق ${affiliateId} (6 أحرف على الأقل):`);
+                const entered = prompt(`كلمة مرور جديدة للمسوق ${affiliateId} (6 أحرف على الأقل):`, '123456');
                 if (entered === null) return;
 
                 const newPassword = entered.trim();
@@ -2046,7 +2046,7 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                             updated_at: new Date().toISOString()
                         })
                     });
-                    alert(`تم تحديث كلمة المرور للمسوق ${affiliateId}. أبلغه بها وسيستطيع الدخول فورًا.`);
+                    alert(`تم تعيين كلمة المرور للمسوق ${affiliateId} إلى: ${newPassword}\n\nأبلغه بها الآن، واطلب منه تغييرها من زر «تغيير كلمة المرور» داخل لوحته.`);
                 } catch (error) {
                     console.error('خطأ في إعادة تعيين كلمة المرور:', error);
                     alert('تعذّر تحديث كلمة المرور، حاول مرة أخرى');

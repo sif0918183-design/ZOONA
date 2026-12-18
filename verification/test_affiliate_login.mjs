@@ -7,7 +7,8 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-key';
 
 const table = [
   { id: 1, affiliate_id: 'moayd6941', name: 'معاذ', email: 'm@example.com', phone: '249000000000', password: 'pass1234', total_clicks: 3, total_orders: 1 },
-  { id: 2, affiliate_id: 'sara1234 ', name: 'سارة', password: ' secret ', total_clicks: 0, total_orders: 0 }
+  { id: 2, affiliate_id: 'sara1234 ', name: 'سارة', password: ' secret ', total_clicks: 0, total_orders: 0 },
+  { id: 3, affiliate_id: 'rate1234', name: 'رائد', password: 'goodpass', total_clicks: 0, total_orders: 0 }
 ];
 
 let mode = 'ok';
@@ -27,6 +28,10 @@ global.fetch = async (url, init = {}) => {
   const method = (init.method || 'GET').toUpperCase();
   forwarded.push({ href, method, body: init.body });
 
+  if (href.includes('challenges.cloudflare.com/turnstile/v0/siteverify')) {
+    const params = new URLSearchParams(String(init.body));
+    return jsonRes({ success: params.get('response') === 'good-token' });
+  }
   if (mode === 'error') return jsonRes({ error: 'boom' }, 500);
   if (href.includes('/rest/v1/admin_settings')) {
     return jsonRes([{ value: crypto.createHash('sha256').update('admin-pass').digest('hex') }]);
@@ -34,12 +39,18 @@ global.fetch = async (url, init = {}) => {
   if (!href.includes('/rest/v1/affiliate_users')) return jsonRes([]);
 
   const parsed = new URL(href);
-  const filter = parsed.searchParams.get('affiliate_id');
 
+  if (method === 'POST') {
+    return jsonRes([{ id: 99, ...JSON.parse(init.body || '{}') }], 201);
+  }
   if (method === 'PATCH') {
     return jsonRes([{ ...table[0], ...JSON.parse(init.body || '{}') }]);
   }
+  if (href.includes('select=email,phone')) return jsonRes([]);
+
+  const filter = parsed.searchParams.get('affiliate_id');
   if (!filter) return jsonRes(table.map((row) => ({ ...row })));
+  if (filter.startsWith('eq.')) return jsonRes([]);
 
   filters.push(filter);
   const [op, ...patternParts] = filter.split('.');
@@ -157,6 +168,101 @@ assert.equal(res.statusCode, 200);
 assert.equal(res.body.length, table.length);
 assert.equal(res.body.some((row) => 'password' in row), false,
   'public reads must never include passwords');
+
+// ── Turnstile on login ──
+process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
+
+res = await login({ affiliateId: 'moayd6941', password: 'pass1234' });
+assert.equal(res.statusCode, 400, 'login must require a human-verification token');
+assert.match(res.body.error, /التحقق البشري/);
+
+res = await login({ affiliateId: 'moayd6941', password: 'pass1234', turnstileToken: 'bad-token' });
+assert.equal(res.statusCode, 400);
+assert.match(res.body.error, /فشل التحقق البشري/);
+
+res = await login({ affiliateId: 'moayd6941', password: 'pass1234', turnstileToken: 'good-token' });
+assert.equal(res.statusCode, 200, 'a valid token must let the marketer in');
+
+delete process.env.TURNSTILE_SECRET_KEY;
+
+// ── Six wrong passwords lock the account for a while ──
+for (let attempt = 1; attempt <= 6; attempt++) {
+  res = await login({ affiliateId: 'rate1234', password: `wrong-${attempt}` });
+  assert.equal(res.statusCode, 401, `attempt ${attempt} must be rejected`);
+  assert.equal(res.body.remainingAttempts, 6 - attempt, `attempt ${attempt} must report the remainder`);
+}
+
+res = await login({ affiliateId: 'rate1234', password: 'goodpass' });
+assert.equal(res.statusCode, 429, 'the correct password is refused while locked');
+assert.ok(res.body.retryAfterMinutes > 0);
+assert.match(res.body.error, /تم تجاوز عدد المحاولات/);
+
+// ── Password change from the marketer dashboard ──
+forwarded.length = 0;
+res = await request('/api/orders?action=change_affiliate_password', 'POST', {
+  affiliateId: 'moayd6941',
+  currentPassword: 'pass1234',
+  newPassword: 'newpass123'
+});
+assert.equal(res.statusCode, 200, 'the marketer can change the password');
+assert.equal(res.body.success, true);
+
+const passwordPatch = forwarded.find((call) => call.method === 'PATCH' && call.href.includes('affiliate_users'));
+assert.ok(passwordPatch, 'the new password must be written to Supabase');
+assert.equal(JSON.parse(passwordPatch.body).password, 'newpass123');
+
+res = await request('/api/orders?action=change_affiliate_password', 'POST', {
+  affiliateId: 'moayd6941',
+  currentPassword: 'not-the-current-one',
+  newPassword: 'newpass123'
+});
+assert.equal(res.statusCode, 401);
+assert.equal(res.body.error, 'كلمة المرور الحالية غير صحيحة');
+
+res = await request('/api/orders?action=change_affiliate_password', 'POST', {
+  affiliateId: 'moayd6941',
+  currentPassword: 'pass1234',
+  newPassword: '123'
+});
+assert.equal(res.statusCode, 400);
+assert.match(res.body.error, /6 أحرف على الأقل/);
+
+res = await request('/api/orders?action=change_affiliate_password', 'POST', {
+  affiliateId: 'moayd6941',
+  currentPassword: 'pass1234',
+  newPassword: 'pass1234'
+});
+assert.equal(res.statusCode, 400);
+assert.match(res.body.error, /مطابقة للحالية/);
+
+res = await request('/api/orders?action=change_affiliate_password', 'POST', {
+  affiliateId: 'ghost0001',
+  currentPassword: 'whatever',
+  newPassword: 'newpass123'
+});
+assert.equal(res.statusCode, 404);
+
+// ── Registration keeps the same human verification ──
+process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
+const signup = { name: 'Test User', email: 'new@example.com', phone: '249111222333', password: 'secret123' };
+
+res = await request('/api/orders?action=register_affiliate', 'POST', { ...signup });
+assert.equal(res.statusCode, 400, 'registration must require a token');
+assert.match(res.body.error, /التحقق البشري/);
+
+res = await request('/api/orders?action=register_affiliate', 'POST', { ...signup, turnstileToken: 'bad-token' });
+assert.equal(res.statusCode, 400);
+assert.match(res.body.error, /فشل التحقق البشري/);
+
+forwarded.length = 0;
+res = await request('/api/orders?action=register_affiliate', 'POST', { ...signup, turnstileToken: 'good-token' });
+assert.equal(res.statusCode, 200, 'a valid token must create the account');
+assert.equal(res.body.success, true);
+
+const insert = forwarded.find((call) => call.method === 'POST' && call.href.endsWith('/rest/v1/affiliate_users'));
+assert.ok(insert, 'the new marketer must be inserted');
+assert.equal(JSON.parse(insert.body).password, 'secret123');
+delete process.env.TURNSTILE_SECRET_KEY;
 
 console.warn = silenceWarn;
 console.log('affiliate login tests passed');

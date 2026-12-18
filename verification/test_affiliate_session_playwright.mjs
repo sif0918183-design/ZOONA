@@ -30,13 +30,25 @@ async function newPage() {
     if (url.includes('action=login_affiliate')) {
       const body = JSON.parse(route.request().postData() || '{}');
       const id = String(body.affiliateId || '').trim().toLowerCase();
-      const ok = id === AFFILIATE.affiliate_id && body.password === 'pass1234';
+      const ok = id === AFFILIATE.affiliate_id && body.password === 'pass1234' && body.turnstileToken;
       return route.fulfill({
         status: ok ? 200 : 401,
         contentType: 'application/json',
         body: JSON.stringify(ok
           ? { success: true, affiliate: AFFILIATE }
-          : { error: 'كلمة المرور غير صحيحة' })
+          : { error: 'كلمة المرور غير صحيحة', remainingAttempts: 4 })
+      });
+    }
+
+    if (url.includes('action=change_affiliate_password')) {
+      const body = JSON.parse(route.request().postData() || '{}');
+      const ok = body.currentPassword === 'pass1234' && String(body.newPassword || '').length >= 6;
+      return route.fulfill({
+        status: ok ? 200 : 401,
+        contentType: 'application/json',
+        body: JSON.stringify(ok
+          ? { success: true, message: 'تم تغيير كلمة المرور بنجاح' }
+          : { error: 'كلمة المرور الحالية غير صحيحة' })
       });
     }
 
@@ -50,7 +62,33 @@ async function newPage() {
     return route.abort();
   });
 
+  // Cloudflare's script is not reachable from the test sandbox.
+  await page.addInitScript(() => {
+    window.__turnstileToken = 'test-token';
+    let widgets = 0;
+    window.turnstile = {
+      render(selector) {
+        const container = document.querySelector(selector);
+        if (container) container.innerHTML = '<div class="fake-turnstile">verified</div>';
+        return ++widgets;
+      },
+      getResponse() { return window.__turnstileToken; },
+      reset() {},
+      remove() {}
+    };
+  });
+
   return page;
+}
+
+async function waitForDashboard(page) {
+  await page.waitForFunction(() => document.getElementById('dashboard').classList.contains('active'), { timeout: 15000 });
+}
+
+async function login(page, id, password) {
+  await page.fill('#loginId', id);
+  await page.fill('#loginPassword', password);
+  await page.click('#loginForm button[type=submit]');
 }
 
 try {
@@ -80,21 +118,53 @@ try {
   assert.equal(await page.locator('#loginId').getAttribute('dir'), 'ltr');
   assert.equal(await page.locator('#loginId').getAttribute('autocomplete'), 'username');
 
-  // 2) A capitalised identifier with stray spaces still logs in.
-  await page.fill('#loginId', '  Moayd6941 ');
-  await page.fill('#loginPassword', 'pass1234');
-  await page.click('#loginForm button[type=submit]');
-  await page.waitForFunction(() => document.getElementById('dashboard').classList.contains('active'), { timeout: 15000 });
+  // 2) The login form renders its own human-verification widget.
+  await page.waitForSelector('#loginTurnstile .fake-turnstile', { timeout: 15000 });
+
+  // 3) Without a token the form refuses to call the API.
+  await page.evaluate(() => { window.__turnstileToken = ''; });
+  await login(page, 'moayd6941', 'pass1234');
+  await page.waitForSelector('#loginMessage .message.error', { timeout: 15000 });
+  assert.match(await page.locator('#loginMessage').textContent(), /التحقق البشري/);
+  assert.equal(await page.evaluate(() => document.getElementById('dashboard').classList.contains('active')), false);
+
+  // 4) A capitalised identifier with stray spaces logs in once the challenge is solved.
+  await page.evaluate(() => { window.__turnstileToken = 'test-token'; });
+  await login(page, '  Moayd6941 ', 'pass1234');
+  await waitForDashboard(page);
 
   const session = await page.evaluate(() => JSON.parse(localStorage.getItem('affiliate_session')));
   assert.equal(session.id, AFFILIATE.affiliate_id);
   assert.ok(session.lastSeen, 'the session must record activity for the sliding window');
 
-  // 3) Reloading keeps the marketer signed in.
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.getElementById('dashboard').classList.contains('active'), { timeout: 15000 });
+  // 5) The dashboard lets the marketer change the password.
+  await page.click('button[onclick="togglePasswordCard()"]');
+  await page.waitForSelector('#passwordCard', { state: 'visible', timeout: 15000 });
 
-  // 4) 100 idle days end the session.
+  await page.fill('#currentPassword', 'pass1234');
+  await page.fill('#newPassword', 'newpass123');
+  await page.fill('#confirmPassword', 'newpass123');
+  await page.click('#passwordCard button.btn-primary');
+  await page.waitForFunction(
+    () => document.getElementById('passwordMessage').textContent.includes('تم تغيير كلمة المرور'),
+    { timeout: 15000 }
+  );
+
+  // 6) A mismatched confirmation never reaches the API.
+  await page.fill('#currentPassword', 'pass1234');
+  await page.fill('#newPassword', 'newpass123');
+  await page.fill('#confirmPassword', 'different');
+  await page.click('#passwordCard button.btn-primary');
+  await page.waitForFunction(
+    () => document.getElementById('passwordMessage').textContent.includes('غير متطابقتين'),
+    { timeout: 15000 }
+  );
+
+  // 7) Reloading keeps the marketer signed in.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await waitForDashboard(page);
+
+  // 8) 100 idle days end the session.
   await page.evaluate(() => {
     const stored = JSON.parse(localStorage.getItem('affiliate_session'));
     stored.lastSeen = new Date(Date.now() - 100 * 86400000).toISOString();
@@ -105,7 +175,7 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem('affiliate_session')), null,
     'an expired session must be cleared');
 
-  // 5) Sessions created before this change (loginTime only) keep working and get upgraded.
+  // 9) Sessions created before this change (loginTime only) keep working and get upgraded.
   await page.evaluate(() => {
     localStorage.setItem('affiliate_session', JSON.stringify({
       id: 'moayd6941',
@@ -114,18 +184,19 @@ try {
     }));
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.getElementById('dashboard').classList.contains('active'), { timeout: 15000 });
+  await waitForDashboard(page);
   const upgraded = await page.evaluate(() => JSON.parse(localStorage.getItem('affiliate_session')));
   assert.ok(upgraded.lastSeen, 'legacy sessions must be upgraded to the sliding window');
 
-  // 6) A wrong password shows an Arabic message instead of the raw API error.
+  // 10) A wrong password shows an Arabic message with the remaining attempts.
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.fill('#loginId', 'moayd6941');
-  await page.fill('#loginPassword', 'wrong-password');
-  await page.click('#loginForm button[type=submit]');
+  await page.waitForSelector('#loginTurnstile .fake-turnstile', { timeout: 15000 });
+  await login(page, 'moayd6941', 'wrong-password');
   await page.waitForSelector('#loginMessage .message.error', { timeout: 15000 });
-  assert.match(await page.locator('#loginMessage').textContent(), /كلمة المرور غير صحيحة/);
+  const wrongPasswordText = await page.locator('#loginMessage').textContent();
+  assert.match(wrongPasswordText, /كلمة المرور غير صحيحة/);
+  assert.match(wrongPasswordText, /المحاولات المتبقية: 4/);
 
   await page.close();
   console.log('affiliate session Playwright tests passed');

@@ -56,7 +56,10 @@ node verification/test_admin_ui_playwright.mjs
 - `login_affiliate` matches the identifier case-insensitively on trimmed values and retries with a substring filter, because mobile keyboards capitalise the first letter and spreadsheet imports leave stray spaces. Passwords are compared raw first, then trimmed. Errors are Arabic and distinguish "unknown identifier" (404) from "wrong password" (401); the handler logs `ok` / `no account` / `wrong password` for support.
 - Sessions are 90 days of inactivity with a sliding `lastSeen` (touched at most hourly), stored in `localStorage.affiliate_session`. Sessions created before that change (only `loginTime`) are upgraded on first visit.
 - The public proxy only lets a marketer PATCH `total_clicks`, `total_orders`, `updated_at`, `last_login` on `affiliate_users`; `password`, `status` and payout fields need the admin password. Public reads of `affiliate_users` are stripped of `password` server-side regardless of the select list.
-- Admins reset a marketer password from the row action (key button) in `p/admin-controlm.html`.
+- Login and registration both require a Cloudflare Turnstile token (`TURNSTILE_SECRET_KEY`; without the secret the check is skipped with a warning). The marketer page renders one widget per tab and shows an Arabic message when the challenge is missing or the script cannot load.
+- Six failed attempts per IP + identifier lock that pair for 15 minutes (`429` with `retryAfterMinutes`), and the counter is shared between login and password change so switching action cannot double it. The counter lives in memory per function instance, so it resets on a cold start: it stops casual guessing, not a distributed attack.
+- Marketers change their own password from the «تغيير كلمة المرور» card in the dashboard (`action=change_affiliate_password`, which verifies the current password and writes with the service key).
+- Admins reset a marketer password from the row action (key button) in `p/admin-controlm.html`; the prompt offers `123456` as the default, and the admin tells the marketer to change it from the dashboard.
 
 ## Database
 

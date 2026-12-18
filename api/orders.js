@@ -5,6 +5,115 @@
  */
 import { handleCheckout } from '../lib/checkout.js';
 
+const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const LOGIN_MAX_ATTEMPTS = 6;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+const loginAttempts = new Map();
+
+function turnstileSecret() {
+  return process.env.TURNSTILE_SECRET_KEY || process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY || '';
+}
+
+async function verifyTurnstileToken(token, req) {
+  const secret = turnstileSecret();
+  if (!secret) {
+    console.warn('[Orders-Proxy] TURNSTILE_SECRET_KEY is not set in environment.');
+    return { ok: true };
+  }
+  if (!token) return { ok: false, status: 400, error: 'يرجى إكمال التحقق البشري' };
+
+  try {
+    const formData = new URLSearchParams();
+    formData.append('secret', secret);
+    formData.append('response', String(token));
+    const remoteIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress;
+    if (remoteIp) formData.append('remoteip', String(remoteIp).split(',')[0].trim());
+
+    const turnstileRes = await fetch(TURNSTILE_VERIFY_URL, { method: 'POST', body: formData });
+    const data = await turnstileRes.json();
+    if (!data.success) {
+      console.error('[Orders-Proxy] Turnstile verification failed:', data['error-codes']);
+      return { ok: false, status: 400, error: 'فشل التحقق البشري، يرجى إعادة المحاولة' };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error('[Orders-Proxy] Turnstile fetch error:', err);
+    return { ok: false, status: 500, error: 'خطأ في التحقق من التحدي البشري' };
+  }
+}
+
+function loginAttemptKey(req, id) {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+  return `${ip}|${String(id).toLowerCase()}`;
+}
+
+function lockRemainingMinutes(attemptKey) {
+  const entry = loginAttempts.get(attemptKey);
+  if (!entry || !entry.lockedUntil) return 0;
+  const left = entry.lockedUntil - Date.now();
+  return left > 0 ? Math.ceil(left / 60000) : 0;
+}
+
+function recordLoginFailure(attemptKey) {
+  const now = Date.now();
+  const entry = loginAttempts.get(attemptKey) || { count: 0, firstAt: now, lockedUntil: 0 };
+  if (now - entry.firstAt > LOGIN_LOCK_MS) {
+    entry.count = 0;
+    entry.firstAt = now;
+  }
+  entry.count += 1;
+  if (entry.count >= LOGIN_MAX_ATTEMPTS) entry.lockedUntil = now + LOGIN_LOCK_MS;
+  loginAttempts.set(attemptKey, entry);
+
+  if (loginAttempts.size > 5000) {
+    for (const [mapKey, value] of loginAttempts) {
+      if (!value.lockedUntil || value.lockedUntil < now) loginAttempts.delete(mapKey);
+    }
+  }
+  return Math.max(0, LOGIN_MAX_ATTEMPTS - entry.count);
+}
+
+function clearLoginFailures(attemptKey) {
+  loginAttempts.delete(attemptKey);
+}
+
+function passwordMatches(stored, provided) {
+  const storedPassword = String(stored == null ? '' : stored);
+  const providedPassword = String(provided == null ? '' : provided);
+  return storedPassword === providedPassword || storedPassword.trim() === providedPassword.trim();
+}
+
+async function findAffiliateByLoginId(supabaseUrl, key, id) {
+  const lookup = async (filter) => {
+    const response = await fetch(`${supabaseUrl}/rest/v1/affiliate_users?affiliate_id=${filter}&select=*`, {
+      headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
+    });
+    if (!response.ok) {
+      console.error('[Affiliate-Auth] lookup failed:', response.status, await response.text().catch(() => ''));
+      return null;
+    }
+    const rows = await response.json();
+    return Array.isArray(rows) ? rows : [];
+  };
+
+  // Mobile keyboards capitalise the first letter and spreadsheet imports leave stray
+  // spaces, so compare trimmed identifiers case-insensitively.
+  const wanted = id.toLowerCase();
+  const pick = (rows) => rows.find((row) => String(row.affiliate_id == null ? '' : row.affiliate_id).trim().toLowerCase() === wanted);
+
+  let rows = await lookup(`ilike.${encodeURIComponent(id)}`);
+  if (rows === null) return null;
+
+  let user = pick(rows);
+  if (!user) {
+    rows = await lookup(`ilike.*${encodeURIComponent(id)}*`);
+    if (rows === null) return null;
+    user = pick(rows);
+  }
+  return { rows, user };
+}
+
+
 export default async function handler(req, res) {
   // 1. Origin Restriction
   const origin = req.headers.origin || req.headers.referer || '';
@@ -77,78 +186,98 @@ export default async function handler(req, res) {
   const SUPABASE_KEY = process.env.SUPABASE_KEY;
   const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  // Specialized Action: Affiliate Login (uses SERVICE_KEY for privacy)
-  if (action === 'login_affiliate') {
-    const { affiliateId, password } = req.body || {};
-    const id = String(affiliateId == null ? '' : affiliateId).trim();
-    const providedPassword = String(password == null ? '' : password);
+  // Specialized Actions: Affiliate Login and Password Change
+  if (action === 'login_affiliate' || action === 'change_affiliate_password') {
+    if (req.method !== 'POST') {
+      return res.status(405).json({ error: 'Method not allowed' });
+    }
 
-    if (!id || !providedPassword) {
-      return res.status(400).json({ error: 'أدخل معرّف المسوق وكلمة المرور' });
+    const body = req.body || {};
+    const isPasswordChange = action === 'change_affiliate_password';
+    const id = String(body.affiliateId == null ? '' : body.affiliateId).trim();
+    const currentPassword = String((isPasswordChange ? body.currentPassword : body.password) == null ? '' : (isPasswordChange ? body.currentPassword : body.password));
+    const newPassword = String(body.newPassword == null ? '' : body.newPassword).trim();
+
+    if (!id || !currentPassword) {
+      return res.status(400).json({
+        error: isPasswordChange ? 'أدخل كلمة المرور الحالية' : 'أدخل معرّف المسوق وكلمة المرور'
+      });
+    }
+    if (isPasswordChange) {
+      if (!newPassword) return res.status(400).json({ error: 'أدخل كلمة المرور الجديدة' });
+      if (newPassword.length < 6) return res.status(400).json({ error: 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل' });
+      if (newPassword === currentPassword) return res.status(400).json({ error: 'كلمة المرور الجديدة مطابقة للحالية' });
     }
 
     const key = SERVICE_KEY || SUPABASE_KEY;
     if (!SUPABASE_URL || !key) {
-      console.error('[Affiliate-Login] missing SUPABASE_URL or API key');
+      console.error('[Affiliate-Auth] missing SUPABASE_URL or API key');
       return res.status(500).json({ error: 'تعذّر التحقق من الحساب، حاول لاحقًا' });
     }
     if (!SERVICE_KEY) {
-      console.warn('[Affiliate-Login] SUPABASE_SERVICE_ROLE_KEY is not set; falling back to the public key, which RLS may block.');
+      console.warn('[Affiliate-Auth] SUPABASE_SERVICE_ROLE_KEY is not set; falling back to the public key, which RLS may block.');
     }
 
-    const lookup = async (filter) => {
-      const response = await fetch(`${SUPABASE_URL}/rest/v1/affiliate_users?affiliate_id=${filter}&select=*`, {
-        headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
+    // Both actions share one counter so the limit cannot be doubled by switching actions.
+    const attemptKey = loginAttemptKey(req, id);
+    const lockedFor = lockRemainingMinutes(attemptKey);
+    if (lockedFor > 0) {
+      return res.status(429).json({
+        error: `تم تجاوز عدد المحاولات المسموح (${LOGIN_MAX_ATTEMPTS}). حاول بعد ${lockedFor} دقيقة`,
+        retryAfterMinutes: lockedFor
       });
-      if (!response.ok) {
-        console.error('[Affiliate-Login] lookup failed:', response.status, await response.text().catch(() => ''));
-        return null;
+    }
+
+    if (!isPasswordChange) {
+      const human = await verifyTurnstileToken(body.turnstileToken, req);
+      if (!human.ok) return res.status(human.status).json({ error: human.error });
+    }
+
+    const found = await findAffiliateByLoginId(SUPABASE_URL, key, id);
+    if (!found) {
+      return res.status(500).json({ error: 'تعذّر التحقق من الحساب، حاول لاحقًا' });
+    }
+
+    if (!found.user) {
+      const remaining = recordLoginFailure(attemptKey);
+      console.warn('[Affiliate-Auth] no account for id:', id, '| rows returned:', found.rows.length);
+      return res.status(404).json({ error: 'معرّف المسوق غير موجود، تحقق من المعرّف', remainingAttempts: remaining });
+    }
+
+    if (!passwordMatches(found.user.password, currentPassword)) {
+      const remaining = recordLoginFailure(attemptKey);
+      console.warn('[Affiliate-Auth] wrong password for id:', id);
+      return res.status(401).json({
+        error: isPasswordChange ? 'كلمة المرور الحالية غير صحيحة' : 'كلمة المرور غير صحيحة',
+        remainingAttempts: remaining
+      });
+    }
+
+    if (isPasswordChange) {
+      const patchUrl = `${SUPABASE_URL}/rest/v1/affiliate_users?affiliate_id=eq.${encodeURIComponent(found.user.affiliate_id)}`;
+      const patchRes = await fetch(patchUrl, {
+        method: 'PATCH',
+        headers: {
+          'apikey': key,
+          'Authorization': `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=minimal'
+        },
+        body: JSON.stringify({ password: newPassword, updated_at: new Date().toISOString() })
+      });
+      if (!patchRes.ok) {
+        console.error('[Affiliate-Auth] password update failed:', patchRes.status, await patchRes.text().catch(() => ''));
+        return res.status(500).json({ error: 'تعذّر تحديث كلمة المرور، حاول لاحقًا' });
       }
-      const rows = await response.json();
-      return Array.isArray(rows) ? rows : [];
-    };
-
-    // Mobile keyboards capitalise the first letter and spreadsheet imports leave stray
-    // spaces, so compare trimmed identifiers case-insensitively.
-    const wanted = id.toLowerCase();
-    const pick = (rows) => rows.find((row) => String(row.affiliate_id == null ? '' : row.affiliate_id).trim().toLowerCase() === wanted);
-
-    let rows = await lookup(`ilike.${encodeURIComponent(id)}`);
-    if (rows === null) return res.status(500).json({ error: 'تعذّر التحقق من الحساب، حاول لاحقًا' });
-
-    let user = pick(rows);
-    if (!user) {
-      rows = await lookup(`ilike.*${encodeURIComponent(id)}*`);
-      if (rows === null) return res.status(500).json({ error: 'تعذّر التحقق من الحساب، حاول لاحقًا' });
-      user = pick(rows);
+      clearLoginFailures(attemptKey);
+      console.info('[Affiliate-Auth] password changed for:', found.user.affiliate_id);
+      return res.status(200).json({ success: true, message: 'تم تغيير كلمة المرور بنجاح' });
     }
 
-    if (!user) {
-      console.warn('[Affiliate-Login] no account for id:', id, '| rows returned:', rows.length);
-      return res.status(404).json({ error: 'معرّف المسوق غير موجود، تحقق من المعرّف' });
-    }
-
-    const storedPassword = String(user.password == null ? '' : user.password);
-    const passwordMatches = storedPassword === providedPassword ||
-      storedPassword.trim() === providedPassword.trim();
-
-    if (!passwordMatches) {
-      console.warn('[Affiliate-Login] wrong password for id:', id);
-      return res.status(401).json({ error: 'كلمة المرور غير صحيحة' });
-    }
-
-    const { password: _password, ...safeUser } = user;
-    console.info('[Affiliate-Login] ok:', user.affiliate_id);
+    clearLoginFailures(attemptKey);
+    const { password: _password, ...safeUser } = found.user;
+    console.info('[Affiliate-Auth] ok:', found.user.affiliate_id);
     return res.status(200).json({ success: true, affiliate: safeUser });
-  }
-
-  // Specialized Action: Get Cloudflare Turnstile Site Key Config
-  if (action === 'get_turnstile_config') {
-    const siteKey = process.env.TURNSTILE_SITE_KEY ||
-                    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ||
-                    process.env.CLOUDFLARE_TURNSTILE_SITE_KEY ||
-                    '1x00000000000000000000AA';
-    return res.status(200).json({ siteKey });
   }
 
   // Specialized Action: Register Affiliate with Turnstile Human Verification
@@ -162,46 +291,15 @@ export default async function handler(req, res) {
     const email = String(body.email == null ? '' : body.email).trim();
     const phone = String(body.phone == null ? '' : body.phone).trim();
     const password = String(body.password == null ? '' : body.password).trim();
-    const turnstileToken = body.turnstileToken;
 
     if (!name || !email || !phone || !password) {
       return res.status(400).json({ error: 'جميع الحقول مطلوبة' });
     }
 
     // 1. Cloudflare Turnstile Verification
-    const turnstileSecret = process.env.TURNSTILE_SECRET_KEY ||
-                            process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY ||
-                            '';
-    if (turnstileSecret) {
-      if (!turnstileToken) {
-        return res.status(400).json({ error: 'يرجى إكمال التحقق البشري' });
-      }
-
-      try {
-        const formData = new URLSearchParams();
-        formData.append('secret', turnstileSecret);
-        formData.append('response', turnstileToken);
-        const remoteIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress;
-        if (remoteIp) {
-          formData.append('remoteip', remoteIp.split(',')[0].trim());
-        }
-
-        const turnstileRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-          method: 'POST',
-          body: formData
-        });
-
-        const turnstileData = await turnstileRes.json();
-        if (!turnstileData.success) {
-          console.error('[Orders-Proxy] Turnstile verification failed:', turnstileData['error-codes']);
-          return res.status(400).json({ error: 'فشل التحقق البشري، يرجى إعادة المحاولة' });
-        }
-      } catch (err) {
-        console.error('[Orders-Proxy] Turnstile fetch error:', err);
-        return res.status(500).json({ error: 'خطأ في التحقق من التحدي البشري' });
-      }
-    } else {
-      console.warn('[Orders-Proxy] TURNSTILE_SECRET_KEY is not set in environment.');
+    const human = await verifyTurnstileToken(body.turnstileToken, req);
+    if (!human.ok) {
+      return res.status(human.status).json({ error: human.error });
     }
 
     const key = SERVICE_KEY || SUPABASE_KEY;
