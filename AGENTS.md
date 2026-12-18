@@ -19,6 +19,7 @@ node verification/test_checkout_endpoint.mjs
 node verification/test_admin_product_images.mjs
 node verification/test_imagekit_lookup.mjs
 node verification/test_seo_pages.mjs
+node verification/test_affiliate_login.mjs
 node verification/test_products_and_prices.mjs
 ```
 
@@ -48,6 +49,14 @@ node verification/test_admin_ui_playwright.mjs
 - `api/og.js` renders the product page for every visitor: a `<main id="ssr-product">` block with `<h1>`, `<img>` per photo with the product name as `alt`, price, and a link back to the product URL, plus `Product` + `BreadcrumbList` JSON-LD, `og:type=product`, and `robots: index,follow,max-image-preview:large`. An inline script hides the block as soon as JS runs, then the SPA opens the product modal. Hidden products get `noindex` and no block.
 - Never branch this handler on `User-Agent`. Vercel caches responses per URL (not per header), so a crawler-only variant leaks to browsers and vice versa — that is how users started receiving the server-rendered page. One HTML for everyone keeps the edge cache safe; the product query is cached in memory for 60s and at the edge for 300s.
 - The canonical tag replaces the shell's `<link rel="canonical">`; never append a second one.
+
+## Marketers (affiliate_users)
+
+- The dashboard lives at `p/blog-page_57.html` and talks to Supabase only through `/api/orders` (`action=login_affiliate`, `endpoint=…`).
+- `login_affiliate` matches the identifier case-insensitively on trimmed values and retries with a substring filter, because mobile keyboards capitalise the first letter and spreadsheet imports leave stray spaces. Passwords are compared raw first, then trimmed. Errors are Arabic and distinguish "unknown identifier" (404) from "wrong password" (401); the handler logs `ok` / `no account` / `wrong password` for support.
+- Sessions are 90 days of inactivity with a sliding `lastSeen` (touched at most hourly), stored in `localStorage.affiliate_session`. Sessions created before that change (only `loginTime`) are upgraded on first visit.
+- The public proxy only lets a marketer PATCH `total_clicks`, `total_orders`, `updated_at`, `last_login` on `affiliate_users`; `password`, `status` and payout fields need the admin password. Public reads of `affiliate_users` are stripped of `password` server-side regardless of the select list.
+- Admins reset a marketer password from the row action (key button) in `p/admin-controlm.html`.
 
 ## Database
 

@@ -822,12 +822,13 @@
             <form id="loginForm">
                 <div class="form-group">
                     <label for="loginId"><i class="fas fa-user"></i> معرف المسوق</label>
-                    <input type="text" id="loginId" required placeholder="أدخل معرف المسوق">
+                    <input type="text" id="loginId" required placeholder="أدخل معرف المسوق" dir="ltr"
+                           autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username">
                 </div>
                 
                 <div class="form-group">
                     <label for="loginPassword"><i class="fas fa-lock"></i> كلمة المرور</label>
-                    <input type="password" id="loginPassword" required placeholder="أدخل كلمة المرور">
+                    <input type="password" id="loginPassword" required placeholder="أدخل كلمة المرور" autocomplete="current-password">
                 </div>
                 
                 <button type="submit" class="btn btn-primary">
@@ -1443,6 +1444,12 @@ async function registerAffiliate(affiliateData) {
     }
 }
 
+const LOGIN_ERRORS = {
+    'Invalid credentials': 'معرّف المسوق أو كلمة المرور غير صحيحة',
+    'Missing credentials': 'أدخل معرّف المسوق وكلمة المرور',
+    'Auth fetch failed': 'تعذّر التحقق من الحساب، حاول لاحقًا'
+};
+
 async function loginAffiliate(affiliateId, password) {
     try {
         // التحقق من خلال الـ API Proxy لضمان الخصوصية
@@ -1455,7 +1462,7 @@ async function loginAffiliate(affiliateId, password) {
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.error || 'فشل تسجيل الدخول');
+            throw new Error(LOGIN_ERRORS[result.error] || result.error || 'فشل تسجيل الدخول');
         }
 
         return {
@@ -1468,7 +1475,9 @@ async function loginAffiliate(affiliateId, password) {
         console.error('خطأ في تسجيل الدخول:', error);
         return { 
             success: false, 
-            message: error.message || 'حدث خطأ غير متوقع أثناء تسجيل الدخول' 
+            message: error.message === 'Failed to fetch'
+                ? 'تعذّر الاتصال بالخادم، تحقق من الإنترنت وحاول مرة أخرى'
+                : (error.message || 'حدث خطأ غير متوقع أثناء تسجيل الدخول')
         };
     }
 }
@@ -1579,41 +1588,54 @@ async function trackAffiliateClick(affiliateId, productName, trackingUrl) {
     }
 }
 
+const SESSION_TTL_DAYS = 90;
+const SESSION_TOUCH_MS = 60 * 60 * 1000;
+
+// الجلسة تنتهي فقط بعد 90 يومًا من آخر استخدام، وتمتد تلقائيًا مع كل زيارة
 function setUserSession(affiliate) {
+    const now = new Date().toISOString();
     const sessionData = {
         id: affiliate.affiliate_id,
         name: affiliate.name,
         email: affiliate.email,
-        loginTime: new Date().toISOString()
+        loginTime: now,
+        lastSeen: now
     };
     localStorage.setItem('affiliate_session', JSON.stringify(sessionData));
     console.log('تم حفظ الجلسة:', affiliate.affiliate_id);
 }
 
 function checkSession() {
-    const session = localStorage.getItem('affiliate_session');
-    if (session) {
-        try {
-            const sessionData = JSON.parse(session);
-            const loginTime = new Date(sessionData.loginTime);
-            const now = new Date();
-            const diffDays = (now - loginTime) / (1000 * 60 * 60 * 24);
-            
-            // الجلسة صالحة لمدة شهر
-            if (diffDays < 30) {
-                console.log('جلسة نشطة:', sessionData.id);
-                return sessionData;
-            } else {
-                console.log('انتهت صلاحية الجلسة');
-                logout();
-            }
-        } catch (e) {
-            console.error('خطأ في تحليل الجلسة:', e);
+    const raw = localStorage.getItem('affiliate_session');
+    if (!raw) return null;
+
+    try {
+        const sessionData = JSON.parse(raw);
+        const lastSeen = new Date(sessionData.lastSeen || sessionData.loginTime).getTime();
+        if (!Number.isFinite(lastSeen)) {
             logout();
+            return null;
         }
+
+        const idleMs = Date.now() - lastSeen;
+        if (idleMs > SESSION_TTL_DAYS * 24 * 60 * 60 * 1000) {
+            console.log('انتهت صلاحية الجلسة');
+            logout();
+            return null;
+        }
+
+        if (idleMs > SESSION_TOUCH_MS) {
+            sessionData.lastSeen = new Date().toISOString();
+            localStorage.setItem('affiliate_session', JSON.stringify(sessionData));
+        }
+        return sessionData;
+    } catch (e) {
+        console.error('خطأ في تحليل الجلسة:', e);
+        logout();
     }
     return null;
 }
+
 
 function logout() {
     localStorage.removeItem('affiliate_session');
@@ -2080,7 +2102,7 @@ function showMessage(type, text) {
 document.getElementById('loginForm').addEventListener('submit', async function(e) {
     e.preventDefault();
     
-    const affiliateId = document.getElementById('loginId').value;
+    const affiliateId = document.getElementById('loginId').value.trim();
     const password = document.getElementById('loginPassword').value;
     const messageDiv = document.getElementById('loginMessage');
     

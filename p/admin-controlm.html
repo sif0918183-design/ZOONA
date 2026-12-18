@@ -1945,6 +1945,11 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                                         title="${affiliate.status === 'active' ? 'تعطيل' : 'تفعيل'}">
                                     <i class="fas ${affiliate.status === 'active' ? 'fa-pause' : 'fa-play'}"></i>
                                 </button>
+                                <button class="btn btn-danger btn-sm"
+                                        onclick="resetAffiliatePassword('${affiliate.affiliate_id}')"
+                                        title="إعادة تعيين كلمة المرور">
+                                    <i class="fas fa-key"></i>
+                                </button>
                             </div>
                         </td>
                     `;
@@ -2020,6 +2025,31 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                 } catch (error) {
                     console.error('خطأ في عرض تفاصيل المسوق:', error);
                     alert('حدث خطأ في عرض التفاصيل');
+                }
+            }
+
+            async function resetAffiliatePassword(affiliateId) {
+                const entered = prompt(`كلمة مرور جديدة للمسوق ${affiliateId} (6 أحرف على الأقل):`);
+                if (entered === null) return;
+
+                const newPassword = entered.trim();
+                if (newPassword.length < 6) {
+                    alert('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+                    return;
+                }
+
+                try {
+                    await callSupabase(`affiliate_users?affiliate_id=eq.${encodeURIComponent(affiliateId)}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({
+                            password: newPassword,
+                            updated_at: new Date().toISOString()
+                        })
+                    });
+                    alert(`تم تحديث كلمة المرور للمسوق ${affiliateId}. أبلغه بها وسيستطيع الدخول فورًا.`);
+                } catch (error) {
+                    console.error('خطأ في إعادة تعيين كلمة المرور:', error);
+                    alert('تعذّر تحديث كلمة المرور، حاول مرة أخرى');
                 }
             }
 

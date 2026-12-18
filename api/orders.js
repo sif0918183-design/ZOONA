@@ -79,26 +79,67 @@ export default async function handler(req, res) {
 
   // Specialized Action: Affiliate Login (uses SERVICE_KEY for privacy)
   if (action === 'login_affiliate') {
-    const { affiliateId, password } = req.body;
-    if (!affiliateId || !password) return res.status(400).json({ error: 'Missing credentials' });
+    const { affiliateId, password } = req.body || {};
+    const id = String(affiliateId == null ? '' : affiliateId).trim();
+    const providedPassword = String(password == null ? '' : password);
 
-    const key = SERVICE_KEY || SUPABASE_KEY;
-    const fetchUrl = `${SUPABASE_URL}/rest/v1/affiliate_users?affiliate_id=eq.${encodeURIComponent(affiliateId)}&select=*`;
-    const response = await fetch(fetchUrl, {
-      headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
-    });
-
-    if (!response.ok) return res.status(response.status).json({ error: 'Auth fetch failed' });
-
-    const data = await response.json();
-
-    if (!data || data.length === 0 || data[0].password !== password) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+    if (!id || !providedPassword) {
+      return res.status(400).json({ error: 'أدخل معرّف المسوق وكلمة المرور' });
     }
 
-    const user = data[0];
-    delete user.password; // Privacy: Remove password before returning
-    return res.status(200).json({ success: true, affiliate: user });
+    const key = SERVICE_KEY || SUPABASE_KEY;
+    if (!SUPABASE_URL || !key) {
+      console.error('[Affiliate-Login] missing SUPABASE_URL or API key');
+      return res.status(500).json({ error: 'تعذّر التحقق من الحساب، حاول لاحقًا' });
+    }
+    if (!SERVICE_KEY) {
+      console.warn('[Affiliate-Login] SUPABASE_SERVICE_ROLE_KEY is not set; falling back to the public key, which RLS may block.');
+    }
+
+    const lookup = async (filter) => {
+      const response = await fetch(`${SUPABASE_URL}/rest/v1/affiliate_users?affiliate_id=${filter}&select=*`, {
+        headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
+      });
+      if (!response.ok) {
+        console.error('[Affiliate-Login] lookup failed:', response.status, await response.text().catch(() => ''));
+        return null;
+      }
+      const rows = await response.json();
+      return Array.isArray(rows) ? rows : [];
+    };
+
+    // Mobile keyboards capitalise the first letter and spreadsheet imports leave stray
+    // spaces, so compare trimmed identifiers case-insensitively.
+    const wanted = id.toLowerCase();
+    const pick = (rows) => rows.find((row) => String(row.affiliate_id == null ? '' : row.affiliate_id).trim().toLowerCase() === wanted);
+
+    let rows = await lookup(`ilike.${encodeURIComponent(id)}`);
+    if (rows === null) return res.status(500).json({ error: 'تعذّر التحقق من الحساب، حاول لاحقًا' });
+
+    let user = pick(rows);
+    if (!user) {
+      rows = await lookup(`ilike.*${encodeURIComponent(id)}*`);
+      if (rows === null) return res.status(500).json({ error: 'تعذّر التحقق من الحساب، حاول لاحقًا' });
+      user = pick(rows);
+    }
+
+    if (!user) {
+      console.warn('[Affiliate-Login] no account for id:', id, '| rows returned:', rows.length);
+      return res.status(404).json({ error: 'معرّف المسوق غير موجود، تحقق من المعرّف' });
+    }
+
+    const storedPassword = String(user.password == null ? '' : user.password);
+    const passwordMatches = storedPassword === providedPassword ||
+      storedPassword.trim() === providedPassword.trim();
+
+    if (!passwordMatches) {
+      console.warn('[Affiliate-Login] wrong password for id:', id);
+      return res.status(401).json({ error: 'كلمة المرور غير صحيحة' });
+    }
+
+    const { password: _password, ...safeUser } = user;
+    console.info('[Affiliate-Login] ok:', user.affiliate_id);
+    return res.status(200).json({ success: true, affiliate: safeUser });
   }
 
   // Specialized Action: Get Cloudflare Turnstile Site Key Config
@@ -116,7 +157,12 @@ export default async function handler(req, res) {
       return res.status(405).json({ error: 'Method not allowed' });
     }
 
-    const { name, email, phone, password, turnstileToken } = req.body || {};
+    const body = req.body || {};
+    const name = String(body.name == null ? '' : body.name).trim();
+    const email = String(body.email == null ? '' : body.email).trim();
+    const phone = String(body.phone == null ? '' : body.phone).trim();
+    const password = String(body.password == null ? '' : body.password).trim();
+    const turnstileToken = body.turnstileToken;
 
     if (!name || !email || !phone || !password) {
       return res.status(400).json({ error: 'جميع الحقول مطلوبة' });
@@ -525,6 +571,8 @@ export default async function handler(req, res) {
   // Admin writes to orders still require the admin password via the block below.
   const publicPostTables = ['affiliate_orders', 'affiliate_users', 'affiliate_clicks', 'clicks'];
   const publicPatchTables = ['affiliate_users', 'affiliate_clicks'];
+  // Counter bumps are all a marketer may change through the public proxy.
+  const AFFILIATE_PUBLIC_PATCH_FIELDS = ['total_clicks', 'total_orders', 'updated_at', 'last_login'];
 
   if (isWriteOp || isAdminTable || isSensitiveAffiliateOp) {
     // 1. Allow public GET for settings (Threshold, Rates) but NOT password
@@ -537,6 +585,20 @@ export default async function handler(req, res) {
 
     // 3. Allow public PATCH for marketer stats
     const isPublicPatch = req.method === 'PATCH' && publicPatchTables.includes(baseTable);
+
+    // A marketer may only bump their own counters; passwords, status and payout
+    // fields stay behind the admin password.
+    if (isPublicPatch && baseTable === 'affiliate_users') {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const forbidden = Object.keys(body).filter((key) => !AFFILIATE_PUBLIC_PATCH_FIELDS.includes(key));
+      if (forbidden.length) {
+        console.error('[Orders-Proxy] blocked public affiliate patch:', forbidden.join(','));
+        return res.status(403).json({
+          error: 'غير مسموح بتعديل هذه الحقول',
+          details: { fields: forbidden }
+        });
+      }
+    }
 
     if (!isPublicSelect && !isPublicPost && !isPublicPatch) {
       if (!adminPassword) {
@@ -612,7 +674,15 @@ export default async function handler(req, res) {
 
     const contentType = response.headers.get('content-type');
     if (contentType && contentType.includes('application/json')) {
-      const data = await response.json();
+      let data = await response.json();
+      // Passwords never leave the server for a public caller, whatever the select list says.
+      if (baseTable === 'affiliate_users' && !adminPassword && Array.isArray(data)) {
+        data = data.map((row) => {
+          if (!row || typeof row !== 'object') return row;
+          const { password, ...rest } = row;
+          return rest;
+        });
+      }
       return res.status(response.status).json(data);
     } else {
       const text = await response.text();
