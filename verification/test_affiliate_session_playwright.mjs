@@ -52,6 +52,14 @@ async function newPage() {
       });
     }
 
+    if (url.includes('action=get_turnstile_config')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ siteKey: '0xREALSITEKEY', testKey: false })
+      });
+    }
+
     if (url.includes('/api/orders?endpoint=')) {
       const endpoint = decodeURIComponent(url.split('endpoint=')[1]);
       const body = endpoint.startsWith('affiliate_users') ? [AFFILIATE] : [];
@@ -65,9 +73,11 @@ async function newPage() {
   // Cloudflare's script is not reachable from the test sandbox.
   await page.addInitScript(() => {
     window.__turnstileToken = 'test-token';
+    window.__turnstileRenders = [];
     let widgets = 0;
     window.turnstile = {
-      render(selector) {
+      render(selector, options) {
+        window.__turnstileRenders.push({ selector, sitekey: options && options.sitekey });
         const container = document.querySelector(selector);
         if (container) container.innerHTML = '<div class="fake-turnstile">verified</div>';
         return ++widgets;
@@ -118,8 +128,13 @@ try {
   assert.equal(await page.locator('#loginId').getAttribute('dir'), 'ltr');
   assert.equal(await page.locator('#loginId').getAttribute('autocomplete'), 'username');
 
-  // 2) The login form renders its own human-verification widget.
+  // 2) The login form renders its own human-verification widget with the site key
+  //    from the config endpoint (never Cloudflare's test key).
   await page.waitForSelector('#loginTurnstile .fake-turnstile', { timeout: 15000 });
+  await page.waitForSelector('#turnstileContainer .fake-turnstile', { state: 'attached', timeout: 15000 });
+  const renders = await page.evaluate(() => window.__turnstileRenders);
+  assert.deepEqual(renders.map((entry) => entry.sitekey), ['0xREALSITEKEY', '0xREALSITEKEY'],
+    'both widgets must use the configured site key');
 
   // 3) Without a token the form refuses to call the API.
   await page.evaluate(() => { window.__turnstileToken = ''; });

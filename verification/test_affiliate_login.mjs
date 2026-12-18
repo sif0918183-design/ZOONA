@@ -264,5 +264,19 @@ assert.ok(insert, 'the new marketer must be inserted');
 assert.equal(JSON.parse(insert.body).password, 'secret123');
 delete process.env.TURNSTILE_SECRET_KEY;
 
+// ── The page needs the real site key: a missing endpoint drops the widget back
+//    to Cloudflare's test key and every real login fails verification ──
+process.env.TURNSTILE_SITE_KEY = '0xREALSITEKEY';
+res = await request('/api/orders?action=get_turnstile_config', 'GET');
+assert.equal(res.statusCode, 200);
+assert.equal(res.body.siteKey, '0xREALSITEKEY');
+assert.equal(res.body.testKey, false);
+assert.equal(res.headers['Cache-Control'], 'no-store');
+
+delete process.env.TURNSTILE_SITE_KEY;
+res = await request('/api/orders?action=get_turnstile_config', 'GET');
+assert.equal(res.body.siteKey, '1x00000000000000000000AA');
+assert.equal(res.body.testKey, true, 'a missing key must be reported, not hidden');
+
 console.warn = silenceWarn;
 console.log('affiliate login tests passed');

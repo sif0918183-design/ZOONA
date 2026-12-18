@@ -186,6 +186,23 @@ export default async function handler(req, res) {
   const SUPABASE_KEY = process.env.SUPABASE_KEY;
   const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
+  // Turnstile site key for the marketer page (the secret never leaves the server)
+  if (action === 'get_turnstile_config') {
+    const siteKey = process.env.TURNSTILE_SITE_KEY ||
+                    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ||
+                    process.env.CLOUDFLARE_TURNSTILE_SITE_KEY ||
+                    '';
+    const testKey = !siteKey;
+    if (testKey) {
+      console.error('[Orders-Proxy] TURNSTILE_SITE_KEY is not set; the marketer page falls back to the Cloudflare test key.');
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({
+      siteKey: testKey ? '1x00000000000000000000AA' : siteKey,
+      testKey
+    });
+  }
+
   // Specialized Actions: Affiliate Login and Password Change
   if (action === 'login_affiliate' || action === 'change_affiliate_password') {
     if (req.method !== 'POST') {

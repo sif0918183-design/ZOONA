@@ -1394,26 +1394,43 @@ let loginTurnstileWidgetId = null;
 let currentTurnstileSiteKey = '';
 let turnstileRetries = 0;
 
-async function initTurnstile() {
+async function fetchTurnstileSiteKey(attempt) {
+    const tries = attempt || 1;
     try {
-        const response = await fetch(`${API_URL}?action=get_turnstile_config`);
+        const response = await fetch(`${API_URL}?action=get_turnstile_config`, { cache: 'no-store' });
         if (response.ok) {
             const data = await response.json();
             if (data && typeof data.siteKey === 'string' && data.siteKey.trim() !== '') {
-                currentTurnstileSiteKey = data.siteKey.trim();
-            } else {
-                currentTurnstileSiteKey = '1x00000000000000000000AA';
+                if (data.testKey === true) {
+                    console.warn('Turnstile: the server returned the Cloudflare test site key.');
+                }
+                return data.siteKey.trim();
             }
-        } else {
-            currentTurnstileSiteKey = '1x00000000000000000000AA';
         }
     } catch (e) {
         console.error('Error fetching Turnstile config:', e);
+    }
+
+    if (tries < 3) {
+        await new Promise((resolve) => setTimeout(resolve, 700 * tries));
+        return fetchTurnstileSiteKey(tries + 1);
+    }
+    return '';
+}
+
+async function initTurnstile() {
+    const siteKey = await fetchTurnstileSiteKey();
+    if (siteKey) {
+        currentTurnstileSiteKey = siteKey;
+    } else if (!currentTurnstileSiteKey) {
+        // Last resort so the widget still renders when the config call fails (local dev).
+        console.warn('Turnstile: falling back to the Cloudflare test site key.');
         currentTurnstileSiteKey = '1x00000000000000000000AA';
     }
     renderTurnstileWidget();
     renderLoginTurnstile();
 }
+
 
 function renderTurnstileWidget() {
     const id = renderTurnstileInto('#turnstileContainer', turnstileWidgetId);
