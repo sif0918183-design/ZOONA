@@ -587,8 +587,11 @@ export default async function handler(req, res) {
     const isPublicPatch = req.method === 'PATCH' && publicPatchTables.includes(baseTable);
 
     // A marketer may only bump their own counters; passwords, status and payout
-    // fields stay behind the admin password.
-    if (isPublicPatch && baseTable === 'affiliate_users') {
+    // fields require the admin password, which is verified below.
+    const isAffiliatePatch = req.method === 'PATCH' && baseTable === 'affiliate_users';
+    const affiliatePatchNeedsAdmin = isAffiliatePatch && !!adminPassword;
+
+    if (isAffiliatePatch && !adminPassword) {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
       const forbidden = Object.keys(body).filter((key) => !AFFILIATE_PUBLIC_PATCH_FIELDS.includes(key));
       if (forbidden.length) {
@@ -600,7 +603,7 @@ export default async function handler(req, res) {
       }
     }
 
-    if (!isPublicSelect && !isPublicPost && !isPublicPatch) {
+    if (affiliatePatchNeedsAdmin || (!isPublicSelect && !isPublicPost && !isPublicPatch)) {
       if (!adminPassword) {
         return res.status(401).json({
           error: 'Admin password required for this operation',

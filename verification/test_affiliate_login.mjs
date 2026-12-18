@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 
 process.env.SUPABASE_URL = 'https://project.supabase.co';
 process.env.SUPABASE_KEY = 'anon-key';
@@ -27,6 +28,9 @@ global.fetch = async (url, init = {}) => {
   forwarded.push({ href, method, body: init.body });
 
   if (mode === 'error') return jsonRes({ error: 'boom' }, 500);
+  if (href.includes('/rest/v1/admin_settings')) {
+    return jsonRes([{ value: crypto.createHash('sha256').update('admin-pass').digest('hex') }]);
+  }
   if (!href.includes('/rest/v1/affiliate_users')) return jsonRes([]);
 
   const parsed = new URL(href);
@@ -77,8 +81,13 @@ function request(url, method, body) {
 }
 
 const login = (payload) => request('/api/orders?action=login_affiliate', 'POST', payload);
-const proxy = (method, endpoint, body) =>
-  request(`/api/orders?endpoint=${encodeURIComponent(endpoint)}`, method, body);
+const proxy = (method, endpoint, body, adminPassword) =>
+  request(
+    `/api/orders?endpoint=${encodeURIComponent(endpoint)}` +
+      (adminPassword ? `&adminPassword=${encodeURIComponent(adminPassword)}` : ''),
+    method,
+    body
+  );
 
 const silenceWarn = console.warn;
 console.warn = () => {};
@@ -136,6 +145,12 @@ res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { total_
 assert.equal(res.statusCode, 200, 'counter bumps stay public for the dashboard');
 assert.equal(forwarded.length, 1);
 assert.equal(forwarded[0].method, 'PATCH');
+
+res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { password: 'admin-reset' }, 'admin-pass');
+assert.equal(res.statusCode, 200, 'the admin password reset must reach Supabase');
+
+res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { password: 'hijacked' }, 'wrong-admin');
+assert.equal(res.statusCode, 403, 'a wrong admin password must not unlock sensitive fields');
 
 res = await proxy('GET', 'affiliate_users?select=*', null);
 assert.equal(res.statusCode, 200);
