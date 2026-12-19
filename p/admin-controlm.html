@@ -2219,7 +2219,10 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                     stockLine = `<div style="font-size: 11px; color: #2f855a; font-weight: 700;">متوفر: ${stock}</div>`;
                 }
 
-                return `<div class="price-stock-cell">${priceLine}${oldLine}${discountLine}${stockLine}</div>`;
+                const sold = Number(product.sold_count || 0);
+                const soldLine = sold > 0 ? `<div style="font-size: 11px; color: #2b6cb0; font-weight: 700;">تم بيع ${sold.toLocaleString()}</div>` : '';
+
+                return `<div class="price-stock-cell">${priceLine}${oldLine}${discountLine}${stockLine}${soldLine}</div>`;
             }
 
             function warehouseOptionsHtml() {

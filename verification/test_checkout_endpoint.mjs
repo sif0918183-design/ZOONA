@@ -117,6 +117,7 @@ function reset() {
     is_out_of_stock: false,
     is_hidden: false,
     warehouse: 'الخرطوم',
+    sold_count: 7,
     delivery_cities: [KHARTOUM]
   }];
 }
@@ -195,6 +196,7 @@ assert.equal(res.statusCode, 200);
 assert.equal(stockPatches.length, 1);
 assert.equal(stockPatches[0].body.stock_qty, 3);
 assert.equal(stockPatches[0].body.is_out_of_stock, false);
+assert.equal(stockPatches[0].body.sold_count, 9);
 
 // 9) Ordering more than the tracked stock is rejected without writing stock.
 reset();
@@ -205,12 +207,14 @@ assert.equal(res.body.error, 'INSUFFICIENT_STOCK');
 assert.equal(res.body.available, 1);
 assert.equal(stockPatches.length, 0);
 
-// 10) Untracked products (stock_qty null) are never written.
+// 10) Untracked stock is never written, but the sold counter still rises.
 reset();
 products[0].stock_qty = null;
 res = await call(baseBody({ expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
 assert.equal(res.statusCode, 200);
-assert.equal(stockPatches.length, 0);
+assert.equal(stockPatches.length, 1);
+assert.equal('stock_qty' in stockPatches[0].body, false);
+assert.equal(stockPatches[0].body.sold_count, 9);
 
 // 11) A tracked zero behaves like out of stock.
 reset();
@@ -234,7 +238,9 @@ stockColumnMissing = true;
 res = await call(baseBody({ expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
 assert.equal(res.statusCode, 200);
 assert.equal(res.body.success, true);
-assert.equal(stockPatches.length, 0);
+assert.equal(stockPatches.length, 1);
+assert.equal('stock_qty' in stockPatches[0].body, false);
+assert.equal(stockPatches[0].body.sold_count, 9);
 assert.equal(stockSelectAttempts, 1, 'the products query retried without stock_qty');
 
 console.log('checkout endpoint tests passed');

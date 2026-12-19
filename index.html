@@ -310,6 +310,25 @@ html, body {
   position:sticky; bottom:0; background:#fff; padding-top:10px;
   border-top:1px solid #eee; margin-top:6px;
 }
+.modal-cta-actions { display:flex; gap:8px; margin-top:8px; }
+.modal-cta-actions .modal-add-btn,
+.modal-cta-actions .modal-buy-btn { flex:1; padding:13px 10px; font-size:14px; border-radius:12px; }
+/* Buy now is the primary action; adding to the cart is the quieter alternative. */
+.modal-cta-actions .modal-add-btn {
+  background:#fff; color:var(--red); border:1.5px solid var(--red); box-shadow:none;
+}
+.modal-buy-btn {
+  background:var(--red-gradient); color:#fff; border:none;
+  font-family:var(--font); font-weight:800; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  box-shadow:0 4px 14px rgba(220,20,60,.28);
+}
+.modal-buy-btn:hover { filter:brightness(1.06); }
+.modal-sold {
+  display:inline-flex; align-items:center; gap:5px; background:#e8f5e9; color:#2e7d32;
+  border:1px solid #c8e6c9; font-size:12px; font-weight:800; padding:4px 10px;
+  border-radius:20px; margin-bottom:10px;
+}
 
 /* Product Grid */
 .section-title { font-size:17px; font-weight:800; color:#222; padding:0 12px 8px; }
@@ -329,6 +348,19 @@ html, body {
   font-size:11px; font-weight:800; padding:3px 7px; border-radius:6px;
 }
 .product-info { padding:10px; flex:1; display:flex; flex-direction:column; position:relative; }
+/* Two clamped title lines keep every card the same height, so the delivery row
+   and the button always sit in the same place. */
+.product-info .product-name {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow:hidden; min-height:2.6em;
+}
+.product-card-footer { margin-top:auto; }
+.product-card-footer .add-to-cart-btn { margin-top:6px; }
+.product-sold-badge {
+  position:absolute; bottom:8px; right:8px; background:rgba(46,125,50,.92); color:#fff;
+  font-size:10.5px; font-weight:800; padding:3px 8px; border-radius:20px;
+  display:flex; align-items:center; gap:4px; box-shadow:0 2px 6px rgba(0,0,0,.18);
+}
 .out-of-stock-overlay {
   position: absolute;
   inset: 0;
@@ -931,7 +963,8 @@ html, body {
     </div>
 
     <div class="sort-bar" id="sortBar" role="toolbar" aria-label="ترتيب المنتجات">
-      <button class="sort-chip active" data-sort="newest" onclick="setProductSort('newest', this)"><i class="fas fa-clock"></i> الأحدث</button>
+      <button class="sort-chip active" data-sort="best_selling" onclick="setProductSort('best_selling', this)"><i class="fas fa-fire"></i> الأكثر طلباً</button>
+      <button class="sort-chip" data-sort="newest" onclick="setProductSort('newest', this)"><i class="fas fa-clock"></i> الأحدث</button>
       <button class="sort-chip" data-sort="discount" onclick="setProductSort('discount', this)"><i class="fas fa-percent"></i> الأعلى خصمًا</button>
       <button class="sort-chip" data-sort="price_asc" onclick="setProductSort('price_asc', this)"><i class="fas fa-arrow-down"></i> الأرخص</button>
       <button class="sort-chip" data-sort="price_desc" onclick="setProductSort('price_desc', this)"><i class="fas fa-arrow-up"></i> الأغلى</button>
@@ -1231,6 +1264,7 @@ html, body {
       <div class="modal-price" id="modalPrice"></div>
       <div class="modal-old" id="modalOld"></div>
     </div>
+    <div class="modal-sold" id="modalSold" style="display:none"></div>
     <div id="modalWarehouseNote" style="display:none; margin-bottom:12px; background:#fff3e0; color:#e65100; border:1px solid #ffe0b2; padding:8px 12px; border-radius:10px; font-size:13px; font-weight:700; align-items:center; gap:6px;">
       <i class="fas fa-info-circle"></i>
       <span id="modalWarehouseNoteText"></span>
@@ -1257,9 +1291,14 @@ html, body {
         <span class="qty-val" id="modalQty">1</span>
         <button class="qty-btn" onclick="changeModalQty(1)">+</button>
       </div>
-      <button class="modal-add-btn" id="modalAddBtn" onclick="addModalToCart()">
-        <i class="fas fa-cart-plus"></i> إضافة إلى السلة
-      </button>
+      <div class="modal-cta-actions">
+        <button class="modal-buy-btn" id="modalBuyBtn" onclick="buyModalNow()">
+          <i class="fas fa-bolt"></i> اطلبه الآن
+        </button>
+        <button class="modal-add-btn" id="modalAddBtn" onclick="addModalToCart()">
+          <i class="fas fa-cart-plus"></i> إضافة إلى السلة
+        </button>
+      </div>
     </div>
 
     <!-- Similar Products Section -->
@@ -1914,7 +1953,7 @@ function getProductDeliveryCities(productId) {
 }
 
 // ── Sorting ──
-let currentSort = 'newest';
+let currentSort = 'best_selling';
 let availableOnly = false;
 
 function sortProducts(list) {
@@ -1923,6 +1962,9 @@ function sortProducts(list) {
     return items.filter(p => !isProductOutOfStock(p));
   }
   switch (currentSort) {
+    case 'best_selling':
+      // Ties fall back to the newest ids, so an unmigrated catalog stays newest-first.
+      return items.sort((a, b) => (Number(b.sold_count || 0) - Number(a.sold_count || 0)) || (Number(b.id || 0) - Number(a.id || 0)));
     case 'discount':
       return items.sort((a, b) => Number(b.discount || 0) - Number(a.discount || 0));
     case 'price_asc':
@@ -1990,6 +2032,7 @@ function renderProducts(products) {
         <img src="${escapeHtml(optimizedImg)}" data-original="${escapeHtml(primaryImg)}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async" onerror="handleProductImageError(this)">
         ${p.discount ? `<div class="product-discount-badge">-${p.discount}%</div>` : ''}
         ${images.length > 1 ? `<div class="product-img-count"><i class="fas fa-images"></i> ${images.length}</div>` : ''}
+        ${Number(p.sold_count || 0) > 0 ? `<div class="product-sold-badge"><i class="fas fa-check-circle"></i> تم بيع ${Number(p.sold_count).toLocaleString()}</div>` : ''}
       </div>
       <div class="product-info">
         ${isProductOutOfStock(p) ? `<div class="out-of-stock-overlay"><div class="out-of-stock-text">نفدت الكمية</div></div>` : ''}
@@ -1998,10 +2041,12 @@ function renderProducts(products) {
         ${p.warehouse_note ? `<div class="product-warehouse-note" style="font-size:11px; color:#e65100; background:#fff3e0; padding:2px 6px; border-radius:4px; font-weight:700; margin-bottom:6px; display:inline-block;"><i class="fas fa-info-circle"></i> ${escapeHtml(p.warehouse_note)}</div>` : ''}
         ${stockHint}
         <div class="product-prices">${priceHtml}</div>
-        <div class="product-delivery"><i class="fas fa-truck-fast"></i> توصيل ${DELIVERY_ESTIMATE}</div>
-        <button class="add-to-cart-btn" id="cartBtn-${p.id}" onclick="addToCart(event, ${p.id})" ${canBuy ? '' : 'disabled style="filter:grayscale(1);"'}>
-          <i class="fas fa-cart-plus"></i> ${btnLabel}
-        </button>
+        <div class="product-card-footer">
+          <div class="product-delivery"><i class="fas fa-truck-fast"></i> توصيل ${DELIVERY_ESTIMATE}</div>
+          <button class="add-to-cart-btn" id="cartBtn-${p.id}" onclick="addToCart(event, ${p.id})" ${canBuy ? '' : 'disabled style="filter:grayscale(1);"'}>
+            <i class="fas fa-cart-plus"></i> ${btnLabel}
+          </button>
+        </div>
       </div>
     </div>
   `;
@@ -2345,6 +2390,17 @@ function openModal(id, fromPopState = false) {
   document.getElementById('modalName').textContent = p.name;
   updateModalPrice(p);
 
+  const soldEl = document.getElementById('modalSold');
+  const soldCount = Number(p.sold_count || 0);
+  if (soldEl) {
+    if (soldCount > 0) {
+      soldEl.innerHTML = `<i class="fas fa-check-circle"></i> تم بيع ${soldCount.toLocaleString()} قطعة`;
+      soldEl.style.display = 'inline-flex';
+    } else {
+      soldEl.style.display = 'none';
+    }
+  }
+
   const whNoteEl = document.getElementById('modalWarehouseNote');
   const whNoteTextEl = document.getElementById('modalWarehouseNoteText');
   if (whNoteEl && whNoteTextEl) {
@@ -2481,6 +2537,15 @@ function addModalToCart() {
   if (!currentModalProduct) return;
   const p = currentModalProduct;
   if (addProductToCart(p, modalQty)) closeModal(null);
+}
+
+// Skips the cart screen: one tap puts the product in the cart and opens the order page.
+function buyModalNow() {
+  if (!currentModalProduct) return;
+  const p = currentModalProduct;
+  if (!addProductToCart(p, modalQty)) return;
+  closeModal(null, true);
+  goCheckout();
 }
 
 // ── URL Handling ──

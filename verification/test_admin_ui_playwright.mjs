@@ -116,6 +116,7 @@ try {
   assert.equal(await page.locator('#fOldPrice').inputValue(), '1250');
   assert.equal(await page.locator('#fPrice').inputValue(), '1000');
   await page.locator('#fStock').fill('4');
+  await page.locator('#fSold').fill('11');
 
   // Save and verify the payload carries the primary image and the remaining extra.
   await page.locator('#formSubmitBtn').click();
@@ -129,6 +130,7 @@ try {
   assert.equal(patchedBody.discount, 20);
   assert.equal(patchedBody.old_price, 1250);
   assert.equal(patchedBody.stock_qty, 4);
+  assert.equal(patchedBody.sold_count, 11);
   assert.equal(patchedBody.is_out_of_stock, false);
 
   // Warehouse-wide discount from the control panel.

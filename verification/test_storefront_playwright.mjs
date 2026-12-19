@@ -12,6 +12,7 @@ const products = [
     id: 1,
     name: 'منتج متعدد الصور',
     price: 100,
+    sold_count: 25,
     old_price: 120,
     discount: 17,
     image: 'https://ik.imagekit.io/zoona/1.jpg',
@@ -30,6 +31,7 @@ const products = [
     id: 2,
     name: 'منتج نفد',
     price: 200,
+    sold_count: 3,
     image: 'https://ik.imagekit.io/zoona/4.jpg',
     additional_images: [],
     category: 'تجميل',
@@ -181,6 +183,35 @@ try {
   assert.equal(await legacyCard.locator('img').evaluate((img) => img.naturalWidth > 0), true);
   assert.equal(renderImageRequests, 0);
 
+  // 1d) The default order is "الأكثر طلباً": sold counts desc, ties by newest id.
+  assert.equal(await page.locator('#sortBar .sort-chip.active').getAttribute('data-sort'), 'best_selling');
+  const namesInOrder = await page.locator('.product-card .product-name').allTextContents();
+  assert.deepEqual(namesInOrder, ['منتج متعدد الصور', 'منتج نفد', 'منتج من كاش قديم', 'منتج صورته على سوبابيز']);
+
+  // 1e) The sales badge shows the count and is hidden when there are no sales.
+  assert.match(await page.locator('.product-card', { hasText: 'منتج متعدد الصور' }).locator('.product-sold-badge').textContent(), /تم بيع 25/);
+  assert.equal(await page.locator('.product-card', { hasText: 'منتج صورته على سوبابيز' }).locator('.product-sold-badge').count(), 0);
+
+  // 1f) The delivery row keeps a fixed place right above the button, whatever the title length.
+  const deliveryOffsets = await page.locator('.product-card').evaluateAll((cards) => cards.map((card) => {
+    const delivery = card.querySelector('.product-delivery');
+    const button = card.querySelector('.add-to-cart-btn');
+    const footer = card.querySelector('.product-card-footer');
+    const cardBox = card.getBoundingClientRect();
+    const deliveryBox = delivery.getBoundingClientRect();
+    const buttonBox = button.getBoundingClientRect();
+    return {
+      inFooter: !!footer && footer.contains(delivery) && footer.contains(button),
+      aboveButton: deliveryBox.bottom <= buttonBox.top + 0.5,
+      fromBottom: Math.round(cardBox.bottom - deliveryBox.bottom)
+    };
+  }));
+  deliveryOffsets.forEach((entry) => {
+    assert.equal(entry.inFooter, true);
+    assert.equal(entry.aboveButton, true);
+  });
+  assert.equal(new Set(deliveryOffsets.map((entry) => entry.fromBottom)).size, 1, 'delivery row must sit at the same distance from every card bottom');
+
   // 2) Multiple images: badge + modal gallery + thumbnail swap.
   const firstCard = page.locator('.product-card').first();
   assert.match(await firstCard.locator('.product-img-count').textContent(), /3/);
@@ -241,7 +272,7 @@ try {
   page = await newPage(browser);
   const toolbarPosition = await page.evaluate(() => getComputedStyle(document.getElementById('storeToolbar')).position);
   assert.equal(toolbarPosition, 'sticky');
-  assert.equal(await page.locator('#sortBar .sort-chip').count(), 5);
+  assert.equal(await page.locator('#sortBar .sort-chip').count(), 6);
 
   // 7) Sorting chips reorder the grid.
   await page.locator('#sortBar .sort-chip[data-sort="price_desc"]').click();
@@ -274,6 +305,28 @@ try {
   assert.equal(addEvent.params.currency, 'SDG');
   assert.equal(addEvent.params.items.length, 1);
   assert.ok(addEvent.params.items[0].item_id);
+
+  // 10) "اطلبه الآن" adds the product and opens the order page in one tap.
+  page = await newPage(browser);
+  await page.locator('.product-card').first().click();
+  await page.waitForSelector('#productModal.show');
+  // Stub the redirect so the assertion can read the cart afterwards.
+  await page.evaluate(() => {
+    window.__gaEvents = [];
+    window.gtag = (command, eventName, params) => { if (command === 'event') window.__gaEvents.push({ name: eventName, params }); };
+    window.__checkoutCalls = 0;
+    window.goCheckout = () => { window.__checkoutCalls += 1; };
+  });
+  await page.locator('#modalBuyBtn').click();
+  await page.waitForTimeout(200);
+
+  assert.equal(await page.evaluate(() => window.__checkoutCalls), 1, 'buy now must open the order page');
+  const bought = await page.evaluate(() => JSON.parse(localStorage.getItem('cartItems') || '[]'));
+  assert.equal(bought.length, 1);
+  assert.equal(Number(bought[0].id), 1);
+  assert.equal(await page.locator('#productModal.show').count(), 0, 'the modal closes before the redirect');
+  const buyEvents = await page.evaluate(() => window.__gaEvents.map((e) => e.name));
+  assert.equal(buyEvents.includes('add_to_cart'), true);
 
   console.log('storefront Playwright tests passed');
 } finally {

@@ -7,13 +7,20 @@
 --
 -- Stock model: stock_qty is the units left. NULL means "not tracked" (legacy
 -- products), 0 means sold out. Orders decrement it by one per ordered unit.
+--
+-- Sales model: sold_count is the units sold. Checkout raises it in the same
+-- update that lowers the stock, and the admin can overwrite it by hand. The
+-- storefront shows "تم بيع N" and sorts by it (الأكثر طلباً).
 
 alter table products add column if not exists stock_qty integer;
+alter table products add column if not exists sold_count integer not null default 0;
 
 comment on column products.stock_qty is 'Units left; NULL = not tracked, 0 = sold out';
+comment on column products.sold_count is 'Units sold; raised by checkout, editable in the admin';
 
 create index if not exists products_warehouse_idx on products (warehouse);
 create index if not exists products_stock_qty_idx on products (stock_qty);
+create index if not exists products_sold_count_idx on products (sold_count desc);
 
 -- Apply a percentage discount to a whole warehouse (or every product when
 -- p_warehouse is null/empty). The selling price is untouched.

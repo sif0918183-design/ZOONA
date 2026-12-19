@@ -174,6 +174,32 @@ assert.equal(patchedBody.is_out_of_stock, false);
 
 // ── Bulk warehouse actions ──
 
+// 6b) The manual sales counter is a non-negative integer.
+reset();
+res = await call({ method: 'PATCH', id: 1, body: { adminPassword: ADMIN_PASSWORD, sold_count: '11' } });
+assert.equal(res.statusCode, 204);
+assert.equal(patchedBody.sold_count, 11);
+
+reset();
+res = await call({ method: 'PATCH', id: 1, body: { adminPassword: ADMIN_PASSWORD, sold_count: -4 } });
+assert.equal(res.statusCode, 204);
+assert.equal(patchedBody.sold_count, 0);
+
+reset();
+res = await call({ method: 'PATCH', id: 1, body: { adminPassword: ADMIN_PASSWORD, sold_count: '' } });
+assert.equal(res.statusCode, 204);
+assert.equal(patchedBody.sold_count, 0);
+
+// 6c) A new product carries the typed counter through the create request.
+reset();
+res = await call({
+  method: 'POST',
+  body: { adminPassword: ADMIN_PASSWORD, name: 'منتج جديد', price: 500, discount: 20, stock_qty: 4, sold_count: 9 }
+});
+assert.equal(res.statusCode, 200);
+assert.equal(postedBody.sold_count, 9);
+assert.equal(postedBody.old_price, 625);
+
 // 7) Bulk discount goes through a single RPC call.
 reset();
 res = await call({ method: 'POST', action: 'bulk_discount', body: { percent: 20, warehouse: 'الخرطوم' } });

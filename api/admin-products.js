@@ -107,6 +107,14 @@ function applyDiscountRules(bodyData, knownPrice) {
   }
 }
 
+// Manual sales counter: a non-negative integer, or null to clear it.
+function applySoldRules(bodyData) {
+  if (!bodyData || typeof bodyData !== 'object' || !('sold_count' in bodyData)) return;
+  bodyData.sold_count = coerceStockQty(bodyData.sold_count) === null
+    ? 0
+    : coerceStockQty(bodyData.sold_count);
+}
+
 // A tracked quantity decides availability; zero means sold out.
 function applyStockRules(bodyData) {
   if (!bodyData || typeof bodyData !== 'object' || !('stock_qty' in bodyData)) return;
@@ -116,17 +124,19 @@ function applyStockRules(bodyData) {
 }
 
 async function fetchProductImages(baseUrl, id, dbKey) {
-  const selectFields = 'image,image_file_id,additional_images,price';
-  const url = `${baseUrl}?id=eq.${encodeURIComponent(id)}&select=${selectFields},stock_qty`;
+  const baseFields = 'image,image_file_id,additional_images,price';
   const headers = { apikey: dbKey, Authorization: `Bearer ${dbKey}` };
-  let response = await fetch(url, { headers });
-  if (!response.ok) {
-    // Before discount_and_stock_setup.sql runs, read the product without the stock column.
+  let fields = ['stock_qty', 'sold_count'];
+  let response = await fetch(`${baseUrl}?id=eq.${encodeURIComponent(id)}&select=${[baseFields, ...fields].join(',')}`, { headers });
+  while (!response.ok && fields.length > 0) {
+    // Before discount_and_stock_setup.sql runs, read the product without those columns.
     const text = await response.text().catch(() => '');
-    if (!/stock_qty/.test(text)) return null;
-    response = await fetch(`${baseUrl}?id=eq.${encodeURIComponent(id)}&select=${selectFields}`, { headers });
-    if (!response.ok) return null;
+    const missing = fields.filter((field) => text.includes(field));
+    if (missing.length === 0) return null;
+    fields = fields.filter((field) => !missing.includes(field));
+    response = await fetch(`${baseUrl}?id=eq.${encodeURIComponent(id)}&select=${[baseFields, ...fields].join(',')}`, { headers });
   }
+  if (!response.ok) return null;
   const rows = await response.json();
   return Array.isArray(rows) && rows[0] ? rows[0] : null;
 }
@@ -352,6 +362,7 @@ export default async function handler(req, res) {
         delete bodyData.action;
         sanitizeImageFields(bodyData);
         applyStockRules(bodyData);
+        applySoldRules(bodyData);
         applyDiscountRules(bodyData, null);
       }
       fetchOptions.body = JSON.stringify(bodyData);
@@ -366,6 +377,7 @@ export default async function handler(req, res) {
         delete bodyData.action;
         sanitizeImageFields(bodyData);
         applyStockRules(bodyData);
+        applySoldRules(bodyData);
         applyDiscountRules(bodyData, oldProduct ? oldProduct.price : null);
       }
       fetchOptions.body = JSON.stringify({ ...bodyData, updated_at: new Date().toISOString() });
@@ -379,13 +391,19 @@ export default async function handler(req, res) {
     let response = await fetch(fetchUrl, fetchOptions);
     if (!response.ok) {
       let errorText = await response.text();
-      if (/stock_qty/.test(errorText) && fetchOptions.body && fetchOptions.body.includes('"stock_qty"')) {
-        // The stock column arrives with discount_and_stock_setup.sql; saving the rest of the product still works.
+      if (fetchOptions.body) {
+        // The stock and sales columns arrive with discount_and_stock_setup.sql;
+        // saving the rest of the product still works without them.
         const retryBody = JSON.parse(fetchOptions.body);
-        delete retryBody.stock_qty;
-        console.warn('[Admin-Products] products.stock_qty is missing; saved without stock. Run discount_and_stock_setup.sql.');
-        response = await fetch(fetchUrl, { ...fetchOptions, body: JSON.stringify(retryBody) });
-        errorText = response.ok ? '' : await response.text();
+        const missing = ['stock_qty', 'sold_count'].filter(
+          (field) => field in retryBody && errorText.includes(field)
+        );
+        if (missing.length > 0) {
+          missing.forEach((field) => delete retryBody[field]);
+          console.warn(`[Admin-Products] Missing column(s) ${missing.join(', ')}; saved without them. Run discount_and_stock_setup.sql.`);
+          response = await fetch(fetchUrl, { ...fetchOptions, body: JSON.stringify(retryBody) });
+          errorText = response.ok ? '' : await response.text();
+        }
       }
       if (!response.ok) {
         console.error(`[Admin-Products] Supabase ${req.method} failed:`, response.status, errorText);
