@@ -79,24 +79,3 @@ begin
   return updated;
 end;
 $$;
-
--- Decrement stock when an order is recorded. Returns the remaining units
--- (or null when the product is not tracked).
-create or replace function decrement_product_stock(p_product_id bigint, p_quantity integer default 1)
-returns integer
-language plpgsql
-as $$
-declare
-  remaining integer;
-begin
-  update products
-     set stock_qty = greatest(coalesce(stock_qty, 0) - greatest(coalesce(p_quantity, 1), 1), 0),
-         is_out_of_stock = (greatest(coalesce(stock_qty, 0) - greatest(coalesce(p_quantity, 1), 1), 0) = 0),
-         updated_at = now()
-   where id = p_product_id
-     and stock_qty is not null
-  returning stock_qty into remaining;
-
-  return remaining;
-end;
-$$;

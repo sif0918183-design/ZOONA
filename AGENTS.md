@@ -74,7 +74,7 @@ node verification/test_admin_ui_playwright.mjs
 
 Run `product_images_and_pricing_setup.sql` in the Supabase SQL editor. It adds the image columns, `updated_at`, and a trigger that refreshes `updated_at` on every product update.
 
-Run `discount_and_stock_setup.sql` once too. It adds `products.stock_qty` and the RPCs `apply_warehouse_discount`, `clear_warehouse_discount`, `apply_warehouse_stock`, `decrement_product_stock`. Without it the bulk admin actions answer `400 MIGRATION_REQUIRED` with an Arabic hint.
+Run `discount_and_stock_setup.sql` once too. It adds `products.stock_qty` and the RPCs `apply_warehouse_discount`, `clear_warehouse_discount` and `apply_warehouse_stock`. Without it the bulk admin actions answer `400 MIGRATION_REQUIRED` with an Arabic hint.
 
 Required Vercel environment variables: `SUPABASE_URL`, `SUPABASE_KEY`, optional `SUPABASE_SERVICE_ROLE_KEY`, `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_URL_ENDPOINT`.
 
