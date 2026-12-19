@@ -170,7 +170,7 @@ html, body {
   --red: #d8131f; --em: #10b36a; --em-d: #0b8f55; --ink: #04281f; --gold: #ffc247;
   --title-font: 'El Messiri', 'Cairo', 'Tajawal', serif;
   --body-font: 'IBM Plex Sans Arabic', 'Tajawal', sans-serif;
-  position: relative; width: 100%; aspect-ratio: 666 / 262;
+  position: relative; width: 100%; aspect-ratio: 666 / 316;
   border-radius: calc(var(--u) * 4.2); overflow: hidden;
   box-shadow: 0 14px 30px -10px rgba(4,40,31,.55), 0 0 0 1px rgba(255,255,255,.35) inset;
   font-family: var(--body-font); direction: rtl; user-select: none; -webkit-user-select: none;
@@ -189,7 +189,7 @@ html, body {
 .zn-s {
   --fg: #fff; --sub: rgba(255,255,255,.82); --cta-bg: #fff; --cta-fg: #06432f; --arrow-bg: var(--em); --arrow-fg: #fff;
   flex: 0 0 100%; height: 100%; display: flex; align-items: center; gap: calc(var(--u) * 1);
-  padding: calc(var(--u) * 4.4) calc(var(--u) * 4.8) calc(var(--u) * 5.4);
+  padding: calc(var(--u) * 4.2) calc(var(--u) * 4.8) calc(var(--u) * 5);
   color: var(--fg); text-decoration: none; position: relative; overflow: hidden;
   -webkit-user-drag: none;
 }
@@ -207,6 +207,8 @@ html, body {
 .zn-s.c4::before { background: linear-gradient(115deg, transparent 40%, rgba(16,179,106,.07) 40%, rgba(16,179,106,.07) 54%, transparent 54%); }
 .zn-s.c5 { background: linear-gradient(135deg, #0b8f55 0%, #06402f 60%, #021e18 100%); --glow: rgba(255,194,71,.35); }
 .zn-s.c6 { background: linear-gradient(135deg, #021e18 0%, #06402f 50%, #0b8f55 100%); --glow: rgba(255,194,71,.4); }
+.zn-s.c7 { background: linear-gradient(135deg, #1a1206 0%, #3b2708 55%, #6d4a09 100%); --glow: rgba(255,194,71,.5); }
+.zn-s.c7 .zn-title em { color: #ffd166; }
 
 /* ---------- النصوص ---------- */
 .zn-text { flex: 1; min-width: 0; position: relative; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; }
@@ -221,12 +223,40 @@ html, body {
 .zn-cta { display: inline-flex; align-items: center; gap: calc(var(--u) * 1.4); font-size: calc(var(--u) * 2.6); font-weight: 600; padding: calc(var(--u) * .7) calc(var(--u) * .8) calc(var(--u) * .7) calc(var(--u) * 2.8); border-radius: 999px; background: var(--cta-bg); color: var(--cta-fg); line-height: 1.4; box-shadow: 0 8px 18px -6px rgba(0,0,0,.4); }
 .zn-cta b { width: calc(var(--u) * 3.6); height: calc(var(--u) * 3.6); border-radius: 50%; background: var(--arrow-bg); color: var(--arrow-fg); display: inline-flex; align-items: center; justify-content: center; font-size: calc(var(--u) * 2.4); font-weight: 700; padding-bottom: calc(var(--u) * .3); }
 
+/* مزايا سريعة داخل البطاقة */
+.zn-chips { display: flex; flex-wrap: wrap; gap: calc(var(--u) * .9); margin: 0 0 calc(var(--u) * 1.9); }
+.zn-chip { display: inline-flex; align-items: center; gap: calc(var(--u) * .6); font-size: max(9px, calc(var(--u) * 2.05)); font-weight: 600; line-height: 1.45;
+  padding: calc(var(--u) * .4) calc(var(--u) * 1.3); border-radius: 999px; white-space: nowrap;
+  background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.3); color: #fff; }
+.zn-chip i { font-size: max(8px, calc(var(--u) * 1.85)); color: var(--gold); }
+.zn-s.c4 .zn-chip { background: rgba(6,52,45,.06); border-color: rgba(6,52,45,.16); color: #06342d; }
+.zn-s.c4 .zn-chip i { color: var(--em-d); }
+
+/* مداخل الخدمات الثلاث أسفل الإعلان */
+.trk-svc { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.trk-card { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px;
+  padding: 9px 5px; border-radius: 14px; background: #fff; border: 1px solid #e6ebe8;
+  box-shadow: 0 5px 14px -8px rgba(4,40,31,.45); text-decoration: none; overflow: hidden; }
+.trk-card:active { transform: scale(.98); }
+.trk-card b { font-size: 12px; font-weight: 800; color: #0b3d2e; line-height: 1.3; }
+.trk-card small { font-size: 10px; font-weight: 600; color: #6b7c76; line-height: 1.3; }
+.trk-ico { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; font-size: 14px; margin-bottom: 1px; }
+.i-green { background: #e6f7ef; color: #0b8f55; }
+.i-gold { background: #fff4dc; color: #b07800; }
+.i-dark { background: #eef1f4; color: #2d3748; }
+.trk-new { border-color: #ffe2b0; background: linear-gradient(180deg, #fffdf7, #fff); }
+.trk-tag { position: absolute; top: 5px; left: 5px; background: #d8131f; color: #fff; font-size: 8.5px; font-weight: 800; padding: 1px 6px; border-radius: 6px; }
+
 /* الشعار */
 .zn-brand { position: absolute; top: calc(var(--u) * 3.6); left: calc(var(--u) * 4.8); z-index: 3; display: flex; align-items: center; gap: calc(var(--u) * 1); direction: ltr;
   font-family: var(--body-font); font-weight: 600; font-size: calc(var(--u) * 2.1); letter-spacing: .28em; color: rgba(255,255,255,.85); }
 .zn-brand i { width: calc(var(--u) * 3); height: calc(var(--u) * 3); border-radius: calc(var(--u) * .9); background: linear-gradient(135deg, #1fd584, var(--em-d)); display: inline-block; position: relative; box-shadow: 0 4px 10px rgba(16,179,106,.45); }
 .zn-brand i::after { content: ""; position: absolute; inset: calc(var(--u) * .75); border-radius: 50%; border: calc(var(--u) * .45) solid #fff; border-bottom-color: transparent; transform: rotate(-30deg); }
 .zn-ad.zn-light .zn-brand { color: #06342d; }
+.zn-ad.zn-light .zn-dots { background: rgba(6,52,45,.10); }
+.zn-ad.zn-light .zn-dot { background: rgba(6,52,45,.28); }
+.zn-ad.zn-light .zn-dot.on { background: rgba(6,52,45,.22); }
+.zn-ad.zn-light .zn-dot.on::after { background: #0b8f55; }
 
 /* الرسومات */
 .zn-art { flex: 0 0 calc(var(--u) * 31); position: relative; z-index: 2; margin-top: calc(var(--u) * 2.6); }
@@ -781,16 +811,21 @@ html, body {
 
     <!-- Tracka Ad (6 slides) -->
     <div class="zn-wrap">
-      <div class="zn-ad" id="znAd" role="region" aria-roledescription="carousel" aria-label="إعلانات تراكا">
+      <div class="zn-ad" id="znAd" role="region" aria-roledescription="carousel" aria-label="خدمات تراكا: رحلات، إيجار ليموزين، سفريات">
         <div class="zn-track">
 
-          <!-- 1) تطبيق الركاب -->
+          <!-- 1) الركاب -->
           <a class="zn-s c1" href="https://tracka.zoonasd.com" target="_blank" rel="noopener" draggable="false">
             <div class="zn-text">
               <span class="zn-badge">تطبيق الركاب</span>
               <h3 class="zn-title">مشوارك بذكاء.. <em>وأمان أكثر</em></h3>
-              <p class="zn-sub">اطلب رحلتك داخل المدينة بخطوات بسيطة.</p>
-              <span class="zn-cta">اطلب الآن <b>‹</b></span>
+              <p class="zn-sub">اطلب رحلتك داخل المدينة في ثوانٍ.</p>
+              <div class="zn-chips">
+                <span class="zn-chip"><i class="fas fa-location-crosshairs"></i> تتبع مباشر</span>
+                <span class="zn-chip"><i class="fas fa-shield-halved"></i> سائق موثوق</span>
+                <span class="zn-chip"><i class="fas fa-wallet"></i> كاش أو محفظة</span>
+              </div>
+              <span class="zn-cta">اطلب رحلتك الآن <b>‹</b></span>
             </div>
             <div class="zn-art">
               <svg viewBox="0 0 200 200" aria-hidden="true">
@@ -810,38 +845,80 @@ html, body {
             </div>
           </a>
 
-          <!-- 2) تطبيق السائقين -->
+          <!-- 2) السائقون: مجاني تماماً للرحلات الداخلية -->
           <a class="zn-s c2" href="https://tracka.zoonasd.com" target="_blank" rel="noopener" draggable="false">
             <div class="zn-text">
-              <span class="zn-badge">تطبيق السائقين</span>
-              <h3 class="zn-title">انضم لسائقي تراكا، <em>وابدأ بـ 10,000</em></h3>
-              <p class="zn-sub">رصيد ترحيبي مجاني، وعمولة رمزية فقط.</p>
-              <span class="zn-cta">سجّل كسائق <b>‹</b></span>
+              <span class="zn-badge">مجاني تماماً للسائقين</span>
+              <h3 class="zn-title">صفر عمولة على <em>الرحلات الداخلية</em></h3>
+              <p class="zn-sub">كل ما تربحه يبقى لك — بلا اشتراك ولا خصم.</p>
+              <div class="zn-chips">
+                <span class="zn-chip"><i class="fas fa-ban"></i> بدون عمولة</span>
+                <span class="zn-chip"><i class="fas fa-ticket"></i> بدون اشتراك</span>
+                <span class="zn-chip"><i class="fas fa-hand-holding-dollar"></i> أرباحك كاملة</span>
+              </div>
+              <span class="zn-cta">سجّل كسائق مجاناً <b>‹</b></span>
             </div>
             <div class="zn-art">
               <svg viewBox="0 0 200 200" aria-hidden="true">
                 <defs>
                   <radialGradient id="znCoin" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#ffe29a"/><stop offset=".55" stop-color="#ffc247"/><stop offset="1" stop-color="#e08a00"/></radialGradient>
                 </defs>
-                <ellipse cx="100" cy="176" rx="62" ry="9" fill="#000" opacity=".25"/>
-                <circle cx="56" cy="138" r="26" fill="url(#znCoin)" stroke="#fff3cf" stroke-width="3"/>
-                <circle cx="56" cy="138" r="18" fill="none" stroke="#e08a00" stroke-width="2" opacity=".6"/>
-                <circle cx="148" cy="148" r="22" fill="url(#znCoin)" stroke="#fff3cf" stroke-width="3"/>
-                <circle cx="100" cy="94" r="62" fill="url(#znCoin)" stroke="#fff3cf" stroke-width="4"/>
-                <circle cx="100" cy="94" r="50" fill="none" stroke="#c97700" stroke-width="3" opacity=".55"/>
-                <text x="100" y="100" text-anchor="middle" font-size="28" font-weight="700" fill="#4a2c00" font-family="'IBM Plex Sans Arabic', sans-serif">10,000</text>
-                <text x="100" y="122" text-anchor="middle" font-size="13" font-weight="600" fill="#4a2c00" font-family="'IBM Plex Sans Arabic', sans-serif">رصيد مجاني</text>
-                <path d="M160 30v20M150 40h20" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+                <ellipse cx="100" cy="176" rx="60" ry="9" fill="#000" opacity=".25"/>
+                <circle cx="52" cy="146" r="21" fill="url(#znCoin)" stroke="#fff3cf" stroke-width="3"/>
+                <circle cx="150" cy="150" r="17" fill="url(#znCoin)" stroke="#fff3cf" stroke-width="3"/>
+                <circle cx="100" cy="96" r="60" fill="url(#znCoin)" stroke="#fff3cf" stroke-width="4"/>
+                <circle cx="100" cy="96" r="48" fill="none" stroke="#c97700" stroke-width="3" opacity=".5"/>
+                <text x="100" y="106" text-anchor="middle" font-size="40" font-weight="700" fill="#4a2c00" font-family="'IBM Plex Sans Arabic', sans-serif">0%</text>
+                <text x="100" y="128" text-anchor="middle" font-size="13" font-weight="600" fill="#4a2c00" font-family="'IBM Plex Sans Arabic', sans-serif">عمولة</text>
+                <path d="M158 30v18M149 39h18" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
               </svg>
             </div>
           </a>
 
-          <!-- 3) منصة السفريات -->
+          <!-- 3) إيجار ليموزين: باليوم أو الأسبوع أو الشهر -->
+          <a class="zn-s c7" href="https://tracka.zoonasd.com" target="_blank" rel="noopener" draggable="false">
+            <div class="zn-text">
+              <span class="zn-badge">خدمة جديدة</span>
+              <h3 class="zn-title">ليموزين للإيجار <em>يومي · أسبوعي · شهري</em></h3>
+              <p class="zn-sub">سيارة فاخرة بسائق أو بدون، بأسعار واضحة.</p>
+              <div class="zn-chips">
+                <span class="zn-chip"><i class="fas fa-sun"></i> باليوم</span>
+                <span class="zn-chip"><i class="fas fa-calendar-week"></i> بالأسبوع</span>
+                <span class="zn-chip"><i class="fas fa-calendar-days"></i> بالشهر</span>
+              </div>
+              <span class="zn-cta">احجز سيارتك الآن <b>‹</b></span>
+            </div>
+            <div class="zn-art">
+              <svg viewBox="0 0 200 200" aria-hidden="true">
+                <ellipse cx="100" cy="150" rx="74" ry="9" fill="#000" opacity=".32"/>
+                <rect x="86" y="60" width="30" height="13" rx="6" fill="#ffc247"/>
+                <path d="M58 96V84c0-5 4-9 9-9h66c5 0 9 4 9 9v12z" fill="#0d4a37" stroke="#ffd77a" stroke-width="3"/>
+                <rect x="66" y="81" width="22" height="12" rx="4" fill="#cdeee0"/>
+                <rect x="94" y="81" width="22" height="12" rx="4" fill="#cdeee0"/>
+                <rect x="122" y="81" width="12" height="12" rx="4" fill="#cdeee0"/>
+                <rect x="20" y="94" width="160" height="36" rx="15" fill="#0d4a37" stroke="#ffd77a" stroke-width="3"/>
+                <rect x="25" y="111" width="150" height="5" rx="2.5" fill="#ffc247" opacity=".85"/>
+                <circle cx="60" cy="133" r="15" fill="#08120f" stroke="#ffd77a" stroke-width="3"/>
+                <circle cx="60" cy="133" r="6" fill="#cfe8dd"/>
+                <circle cx="144" cy="133" r="15" fill="#08120f" stroke="#ffd77a" stroke-width="3"/>
+                <circle cx="144" cy="133" r="6" fill="#cfe8dd"/>
+                <path d="M172 46v16M164 54h16" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+                <circle cx="30" cy="52" r="5" fill="#ffc247"/>
+              </svg>
+            </div>
+          </a>
+
+          <!-- 4) السفريات بين المدن -->
           <a class="zn-s c3" href="https://tracka.zoonasd.com" target="_blank" rel="noopener" draggable="false">
             <div class="zn-text">
               <span class="zn-badge">منصة السفريات</span>
               <h3 class="zn-title">سافر بين المدن <em>براحة تامة</em></h3>
-              <p class="zn-sub">واجهة مخصصة لطلبات السفر بين المدن.</p>
+              <p class="zn-sub">احجز مقعدك قبل موعد الرحلة.</p>
+              <div class="zn-chips">
+                <span class="zn-chip"><i class="fas fa-calendar-check"></i> حجز مسبق</span>
+                <span class="zn-chip"><i class="fas fa-tag"></i> سعر ثابت</span>
+                <span class="zn-chip"><i class="fas fa-couch"></i> مقاعد مريحة</span>
+              </div>
               <span class="zn-cta">اكتشف السفريات <b>‹</b></span>
             </div>
             <div class="zn-art">
@@ -857,12 +934,17 @@ html, body {
             </div>
           </a>
 
-          <!-- 4) مجاني وغير ربحي (بطاقة فاتحة تناسب هوية زونا) -->
+          <!-- 5) مبادرة زونا: بلا أرباح -->
           <a class="zn-s c4" href="https://tracka.zoonasd.com" target="_blank" rel="noopener" draggable="false">
             <div class="zn-text">
               <span class="zn-badge">مبادرة من زونا</span>
-              <h3 class="zn-title">خدمة مجانية <em>بدون أرباح</em></h3>
-              <p class="zn-sub">للسائقين والركاب، من زونا للحلول الرقمية الذكية.</p>
+              <h3 class="zn-title">خدمة <em>بلا أرباح</em></h3>
+              <p class="zn-sub">من زونا للحلول الرقمية الذكية.</p>
+              <div class="zn-chips">
+                <span class="zn-chip"><i class="fas fa-circle-check"></i> بلا عمولة</span>
+                <span class="zn-chip"><i class="fas fa-circle-check"></i> بلا اشتراك</span>
+                <span class="zn-chip"><i class="fas fa-headset"></i> دعم مباشر</span>
+              </div>
               <span class="zn-cta">تعرّف علينا <b>‹</b></span>
             </div>
             <div class="zn-art">
@@ -870,37 +952,23 @@ html, body {
                 <defs><linearGradient id="znHeart" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1fd584"/><stop offset="1" stop-color="#0b8f55"/></linearGradient></defs>
                 <circle cx="100" cy="104" r="78" fill="#10b36a" opacity=".1"/>
                 <path d="M100 166C34 122 30 62 72 56c17-2 28 11 28 18 0-7 11-20 28-18 42 6 38 66-28 110z" fill="url(#znHeart)"/>
-                <text x="100" y="114" text-anchor="middle" font-size="30" font-weight="700" fill="#fff" font-family="'El Messiri', sans-serif">مجاني</text>
+                <text x="100" y="114" text-anchor="middle" font-size="28" font-weight="700" fill="#fff" font-family="'El Messiri', sans-serif">مجاني</text>
                 <circle cx="162" cy="44" r="9" fill="#d8131f"/><circle cx="38" cy="156" r="6" fill="#ffc247"/><circle cx="170" cy="150" r="4" fill="#10b36a"/>
               </svg>
             </div>
           </a>
 
-          <!-- 5) الثقة والراحة -->
-          <a class="zn-s c5" href="https://tracka.zoonasd.com" target="_blank" rel="noopener" draggable="false">
-            <div class="zn-text">
-              <span class="zn-badge">للركاب</span>
-              <h3 class="zn-title">أفضل السائقين، <em>وسيارات مريحة</em></h3>
-              <p class="zn-sub">سافر وأنت مطمئن في كل مشوار.</p>
-              <span class="zn-cta">حمّل التطبيق <b>‹</b></span>
-            </div>
-            <div class="zn-art">
-              <svg viewBox="0 0 200 200" aria-hidden="true">
-                <defs><linearGradient id="znShield" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d6efe3"/></linearGradient></defs>
-                <path d="M100 18l62 24v54c0 42-26 68-62 82-36-14-62-40-62-82V42z" fill="url(#znShield)"/>
-                <path d="M100 30l50 19v47c0 34-21 56-50 68-29-12-50-34-50-68V49z" fill="none" stroke="#10b36a" stroke-opacity=".35" stroke-width="3"/>
-                <path d="M72 100l20 20 38-42" fill="none" stroke="#0b8f55" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M172 34v18M163 43h18M26 150v14M19 157h14" stroke="#ffc247" stroke-width="4" stroke-linecap="round"/>
-              </svg>
-            </div>
-          </a>
-
-          <!-- 6) تسجيل واحد للمنصتين -->
+          <!-- 6) حساب واحد لثلاث خدمات -->
           <a class="zn-s c6" href="https://tracka.zoonasd.com" target="_blank" rel="noopener" draggable="false">
             <div class="zn-text">
-              <span class="zn-badge">تسجيل واحد</span>
-              <h3 class="zn-title">حساب واحد، <em>لمنصتين</em></h3>
-              <p class="zn-sub">رحلات داخل المدينة وسفريات بين المدن.</p>
+              <span class="zn-badge">حساب واحد</span>
+              <h3 class="zn-title">ثلاث خدمات، <em>تطبيق واحد</em></h3>
+              <p class="zn-sub">رحلات داخلية · سفريات · إيجار ليموزين.</p>
+              <div class="zn-chips">
+                <span class="zn-chip"><i class="fas fa-car-side"></i> رحلات</span>
+                <span class="zn-chip"><i class="fas fa-route"></i> سفريات</span>
+                <span class="zn-chip"><i class="fas fa-car"></i> ليموزين</span>
+              </div>
               <span class="zn-cta">ابدأ الآن <b>‹</b></span>
             </div>
             <div class="zn-art">
@@ -921,6 +989,26 @@ html, body {
         <div class="zn-brand"><i></i>TRACKA</div>
         <div class="zn-shine"></div>
         <div class="zn-dots"></div>
+      </div>
+
+      <!-- خدمات تراكا: مداخل سريعة للركاب -->
+      <div class="trk-svc">
+        <a class="trk-card" href="https://tracka.zoonasd.com" target="_blank" rel="noopener">
+          <span class="trk-ico i-green"><i class="fas fa-car-side"></i></span>
+          <b>رحلات داخلية</b>
+          <small>مجاناً للسائقين</small>
+        </a>
+        <a class="trk-card trk-new" href="https://tracka.zoonasd.com" target="_blank" rel="noopener">
+          <span class="trk-tag">جديد</span>
+          <span class="trk-ico i-gold"><i class="fas fa-car"></i></span>
+          <b>إيجار ليموزين</b>
+          <small>يوم · أسبوع · شهر</small>
+        </a>
+        <a class="trk-card" href="https://tracka.zoonasd.com" target="_blank" rel="noopener">
+          <span class="trk-ico i-dark"><i class="fas fa-route"></i></span>
+          <b>سفريات المدن</b>
+          <small>حجز مسبق</small>
+        </a>
       </div>
     </div>
 

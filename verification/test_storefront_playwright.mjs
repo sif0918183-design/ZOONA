@@ -212,6 +212,29 @@ try {
   });
   assert.equal(new Set(deliveryOffsets.map((entry) => entry.fromBottom)).size, 1, 'delivery row must sit at the same distance from every card bottom');
 
+  // 1g) The Tracka ad sells the three services: rides, free-for-drivers, limousine rental.
+  const slides = await page.locator('#znAd .zn-s').evaluateAll((nodes) => nodes.map((n) => n.textContent.replace(/\s+/g, ' ').trim()));
+  assert.equal(slides.length, 6);
+  assert.equal(await page.locator('#znAd .zn-dot').count(), 6);
+  const allSlides = slides.join(' | ');
+  assert.match(allSlides, /صفر عمولة على الرحلات الداخلية/);
+  assert.match(allSlides, /مجاني تماماً للسائقين/);
+  assert.match(allSlides, /ليموزين للإيجار/);
+  assert.match(allSlides, /يومي · أسبوعي · شهري/);
+  assert.match(allSlides, /ثلاث خدمات/);
+  assert.equal(await page.locator('#znAd .zn-chip').count() >= 18, true, 'every slide carries benefit chips');
+
+  // 1h) The services strip links to the three services, limousine included.
+  const serviceCards = await page.locator('.trk-svc .trk-card').evaluateAll((nodes) => nodes.map((n) => ({
+    text: n.textContent.replace(/\s+/g, ' ').trim(),
+    href: n.getAttribute('href')
+  })));
+  assert.equal(serviceCards.length, 3);
+  assert.match(serviceCards[0].text, /رحلات داخلية.*مجاناً للسائقين/);
+  assert.match(serviceCards[1].text, /جديد.*إيجار ليموزين.*يوم · أسبوع · شهر/);
+  assert.match(serviceCards[2].text, /سفريات المدن/);
+  serviceCards.forEach((card) => assert.match(card.href, /tracka\.zoonasd\.com/));
+
   // 2) Multiple images: badge + modal gallery + thumbnail swap.
   const firstCard = page.locator('.product-card').first();
   assert.match(await firstCard.locator('.product-img-count').textContent(), /3/);

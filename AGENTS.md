@@ -53,6 +53,12 @@ node verification/test_admin_ui_playwright.mjs
 - Product cards pin the delivery row and the button inside `.product-card-footer` (`margin-top:auto`) and clamp the title to two lines, so the delivery line always sits directly above the button regardless of title length. The modal's sticky CTA bar offers `اطلبه الآن` (`buyModalNow()`: add + `goCheckout()`) next to `إضافة إلى السلة`.
 - GA4 (`G-72BVNRWMWS`) receives `view_item`, `add_to_cart`, `begin_checkout`, `purchase`, `search`, `select_content` (sort) and `filter_apply` through `trackEvent()`; `p/e.html` sends `purchase` once the order is accepted. The cash-on-delivery estimate is `24-30 ساعة` (`DELIVERY_ESTIMATE` in `index.html`).
 
+## Tracka ad on the home page
+
+- The home page opens with a six-slide carousel (`#znAd`) plus a three-card strip (`.trk-svc`), both linking to `https://tracka.zoonasd.com`. All sizing derives from `--u` (a container query on `.zn-wrap`), so the banner scales with its width instead of the viewport; keep new metrics in `calc(var(--u) * n)` and give text a `max()` floor so it stays readable on a 320px screen.
+- Slide copy is the product positioning: riders (tracking, trusted drivers, cash or wallet), **drivers are free on in-city rides** (zero commission, no subscription — this replaced the old "10,000 welcome credit"), **limousine rental by day, week or month** (third service, launched with `.c7`), intercity travel, the non-profit promise (the light `.c4` card, which flips `.zn-ad.zn-light` for the brand and dots), and one account for three services. Update the driver slide and the `.trk-svc` strip together: both claim the free-for-drivers offer.
+- Slides are plain `<a>` elements; the carousel script builds one dot per child and handles autoplay, drag and pause-on-hidden, so adding or removing a slide needs no JS change. `.zn-ad` uses a fixed `aspect-ratio` with `overflow:hidden`, so every slide must keep its text inside the padding — check a 320px viewport after copy edits.
+
 ## Search visibility (Google Images)
 
 - `/sitemap.xml` (`api/sitemap.js`) is an image sitemap: every visible product URL carries `<image:loc>` + `<image:title>` (product name) + `<image:caption>` for the primary and extra photos, and its own `<lastmod>` from `products.updated_at`. Hidden products are excluded. Keep the `xmlns:image` namespace, otherwise Google ignores the image entries.
