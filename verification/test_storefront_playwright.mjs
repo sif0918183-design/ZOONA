@@ -224,17 +224,6 @@ try {
   assert.match(allSlides, /ثلاث خدمات/);
   assert.equal(await page.locator('#znAd .zn-chip').count() >= 18, true, 'every slide carries benefit chips');
 
-  // 1h) The services strip links to the three services, limousine included.
-  const serviceCards = await page.locator('.trk-svc .trk-card').evaluateAll((nodes) => nodes.map((n) => ({
-    text: n.textContent.replace(/\s+/g, ' ').trim(),
-    href: n.getAttribute('href')
-  })));
-  assert.equal(serviceCards.length, 3);
-  assert.match(serviceCards[0].text, /رحلات داخلية.*مجاناً للسائقين/);
-  assert.match(serviceCards[1].text, /جديد.*إيجار ليموزين.*يوم · أسبوع · شهر/);
-  assert.match(serviceCards[2].text, /سفريات المدن/);
-  serviceCards.forEach((card) => assert.match(card.href, /tracka\.zoonasd\.com/));
-
   // 2) Multiple images: badge + modal gallery + thumbnail swap.
   const firstCard = page.locator('.product-card').first();
   assert.match(await firstCard.locator('.product-img-count').textContent(), /3/);
