@@ -51,13 +51,27 @@ const products = [
     is_out_of_stock: false,
     is_hidden: false,
     delivery_cities: [{ name: 'الخرطوم', type: 'cod', price: 20 }]
+  },
+  {
+    id: 4,
+    name: 'منتج من كاش قديم',
+    price: 400,
+    image: 'https://images.example.supabase.co/storage/v1/render/image/public/products/4.jpg?width=350&quality=70',
+    additional_images: [],
+    category: 'تجميل',
+    description: 'وصف المنتج',
+    warehouse: 'الخرطوم',
+    is_out_of_stock: false,
+    is_hidden: false,
+    delivery_cities: [{ name: 'الخرطوم', type: 'cod', price: 20 }]
   }
 ];
 
 const prices = [
   { id: 1, price: 150, old_price: 180, discount: 17, is_out_of_stock: false, stock_qty: 3, updated_at: new Date().toISOString() },
   { id: 2, price: 250, old_price: null, discount: null, is_out_of_stock: true, updated_at: new Date().toISOString() },
-  { id: 3, price: 300, old_price: null, discount: null, is_out_of_stock: false, updated_at: new Date().toISOString() }
+  { id: 3, price: 300, old_price: null, discount: null, is_out_of_stock: false, updated_at: new Date().toISOString() },
+  { id: 4, price: 400, old_price: null, discount: null, is_out_of_stock: false, updated_at: new Date().toISOString() }
 ];
 
 function jsonResponse(body) {
@@ -159,6 +173,14 @@ try {
   assert.equal(renderImageRequests, 0);
   assert.equal(await sbCard.locator('img').evaluate((img) => img.naturalWidth > 0), true);
 
+  // 1c) A cached row that still points at the paid render endpoint is served from the object URL.
+  const legacyCard = page.locator('.product-card', { hasText: 'منتج من كاش قديم' });
+  const legacySrc = await legacyCard.locator('img').getAttribute('src');
+  assert.match(legacySrc, /\/storage\/v1\/object\/public\/products\/4\.jpg/);
+  assert.doesNotMatch(legacySrc, /render\/image|width=|quality=/);
+  assert.equal(await legacyCard.locator('img').evaluate((img) => img.naturalWidth > 0), true);
+  assert.equal(renderImageRequests, 0);
+
   // 2) Multiple images: badge + modal gallery + thumbnail swap.
   const firstCard = page.locator('.product-card').first();
   assert.match(await firstCard.locator('.product-img-count').textContent(), /3/);
@@ -224,7 +246,7 @@ try {
   // 7) Sorting chips reorder the grid.
   await page.locator('#sortBar .sort-chip[data-sort="price_desc"]').click();
   let firstCardPrice = await page.locator('.product-price').first().textContent();
-  assert.match(firstCardPrice, /300/);
+  assert.match(firstCardPrice, /400/);
   await page.locator('#sortBar .sort-chip[data-sort="price_asc"]').click();
   firstCardPrice = await page.locator('.product-price').first().textContent();
   assert.match(firstCardPrice, /150/);

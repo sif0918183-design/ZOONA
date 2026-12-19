@@ -1607,6 +1607,17 @@ function getTransformedImageUrl(url, width = 350, quality = 70) {
     return `${url}${separator}tr=w-${width},q-${quality}`;
   }
 
+  // Old cached rows may still point at the paid render endpoint; use the plain object URL.
+  if (url.includes('/storage/v1/render/image/')) {
+    try {
+      const plain = new URL(url.replace('/storage/v1/render/image/', '/storage/v1/object/'));
+      ['width', 'height', 'resize', 'quality', 'format'].forEach(k => plain.searchParams.delete(k));
+      return plain.toString();
+    } catch (e) {
+      return url;
+    }
+  }
+
   // Optimize Pexels URLs
   if (url.includes('pexels.com')) {
     try {
@@ -1669,6 +1680,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // ── Configuration ──
 // Cache key and timeout for local storage
 const PRODUCTS_CACHE_KEY = 'zoona_products_cache';
+const PRODUCTS_CACHE_VERSION = 2; // bump when cached image URLs must be refetched
 const CACHE_DURATION = 15 * 60 * 1000; // 15 minutes
 
 // ── Load Products from API with Caching ──
@@ -1697,7 +1709,7 @@ async function loadProducts(forceRefresh = false) {
       const cached = localStorage.getItem(PRODUCTS_CACHE_KEY);
       if (cached) {
         const cacheData = JSON.parse(cached);
-        if (Date.now() - cacheData.timestamp < CACHE_DURATION) {
+        if (cacheData.version === PRODUCTS_CACHE_VERSION && Date.now() - cacheData.timestamp < CACHE_DURATION) {
           applyProducts(cacheData.products, 'cache');
           // Cached metadata is fine for images, but prices must be refreshed.
           refreshPrices({ silent: true, force: true });
@@ -1715,7 +1727,8 @@ async function loadProducts(forceRefresh = false) {
     // Cache the product metadata (prices will still be revalidated below)
     localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify({
       products: fetchedProducts,
-      timestamp: Date.now()
+      timestamp: Date.now(),
+      version: PRODUCTS_CACHE_VERSION
     }));
 
     applyProducts(fetchedProducts, 'network');

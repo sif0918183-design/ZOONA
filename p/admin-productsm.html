@@ -769,6 +769,17 @@ function getTransformedImageUrl(url, width = 350, quality = 70) {
     return `${url}${separator}tr=w-${width},q-${quality}`;
   }
 
+  // Old cached rows may still point at the paid render endpoint; use the plain object URL.
+  if (url.includes('/storage/v1/render/image/')) {
+    try {
+      const plain = new URL(url.replace('/storage/v1/render/image/', '/storage/v1/object/'));
+      ['width', 'height', 'resize', 'quality', 'format'].forEach(k => plain.searchParams.delete(k));
+      return plain.toString();
+    } catch (e) {
+      return url;
+    }
+  }
+
   // Optimize Pexels URLs
   if (url.includes('pexels.com')) {
     try {
