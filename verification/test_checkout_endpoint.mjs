@@ -24,6 +24,8 @@ let coupons = [];
 let insertedOrder = null;
 let insertedOrderProducts = null;
 let stockPatches = [];
+let stockColumnMissing = false;
+let stockSelectAttempts = 0;
 
 function jsonResponse(body, status = 200) {
   return {
@@ -38,6 +40,10 @@ global.fetch = async (url, options = {}) => {
   const href = String(url);
   const method = (options.method || 'GET').toUpperCase();
 
+  if (stockColumnMissing && href.includes('stock_qty')) {
+    stockSelectAttempts += 1;
+    return jsonResponse({ code: '42703', message: 'column products.stock_qty does not exist' }, 400);
+  }
   if (href.includes('/rest/v1/products?id=in.(')) {
     return jsonResponse(products);
   }
@@ -221,5 +227,14 @@ assert.equal(res.statusCode, 200);
 assert.equal(stockPatches.length, 1);
 assert.equal(stockPatches[0].body.stock_qty, 0);
 assert.equal(stockPatches[0].body.is_out_of_stock, true);
+
+// 13) A project without the stock column still accepts orders.
+reset();
+stockColumnMissing = true;
+res = await call(baseBody({ expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
+assert.equal(res.statusCode, 200);
+assert.equal(res.body.success, true);
+assert.equal(stockPatches.length, 0);
+assert.equal(stockSelectAttempts, 1, 'the products query retried without stock_qty');
 
 console.log('checkout endpoint tests passed');

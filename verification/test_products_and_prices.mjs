@@ -22,10 +22,11 @@ const products = [
 ];
 
 let lastFetchUrl = '';
-function jsonResponse(body) {
+let stockColumnMissing = false;
+function jsonResponse(body, status = 200) {
   return {
-    ok: true,
-    status: 200,
+    ok: status >= 200 && status < 300,
+    status,
     json: async () => body,
     text: async () => JSON.stringify(body)
   };
@@ -33,6 +34,9 @@ function jsonResponse(body) {
 
 global.fetch = async (url) => {
   lastFetchUrl = String(url);
+  if (stockColumnMissing && lastFetchUrl.includes('stock_qty')) {
+    return jsonResponse({ code: '42703', message: 'column products.stock_qty does not exist' }, 400);
+  }
   if (lastFetchUrl.includes('select=id,price,old_price,discount,is_out_of_stock,stock_qty,updated_at')) {
     return jsonResponse(products.map(({ id, price, old_price, discount, is_out_of_stock, stock_qty, updated_at }) => ({
       id, price, old_price, discount, is_out_of_stock, stock_qty, updated_at
@@ -82,5 +86,13 @@ assert.match(lastFetchUrl, /id=in\.\(1\)/);
 
 res = await call(productsHandler, { query: { prices: '1', ids: 'abc' } });
 assert.equal(res.statusCode, 400);
+
+// A project that has not run discount_and_stock_setup.sql still gets prices.
+stockColumnMissing = true;
+res = await call(productsHandler, { query: { prices: '1' } });
+assert.equal(res.statusCode, 200);
+assert.equal(res.body.length, 2);
+assert.equal('stock_qty' in res.body[0], false);
+assert.doesNotMatch(lastFetchUrl, /stock_qty/);
 
 console.log('products/prices endpoint tests passed');

@@ -116,11 +116,17 @@ function applyStockRules(bodyData) {
 }
 
 async function fetchProductImages(baseUrl, id, dbKey) {
-  const url = `${baseUrl}?id=eq.${encodeURIComponent(id)}&select=image,image_file_id,additional_images,price,stock_qty`;
-  const response = await fetch(url, {
-    headers: { apikey: dbKey, Authorization: `Bearer ${dbKey}` }
-  });
-  if (!response.ok) return null;
+  const selectFields = 'image,image_file_id,additional_images,price';
+  const url = `${baseUrl}?id=eq.${encodeURIComponent(id)}&select=${selectFields},stock_qty`;
+  const headers = { apikey: dbKey, Authorization: `Bearer ${dbKey}` };
+  let response = await fetch(url, { headers });
+  if (!response.ok) {
+    // Before discount_and_stock_setup.sql runs, read the product without the stock column.
+    const text = await response.text().catch(() => '');
+    if (!/stock_qty/.test(text)) return null;
+    response = await fetch(`${baseUrl}?id=eq.${encodeURIComponent(id)}&select=${selectFields}`, { headers });
+    if (!response.ok) return null;
+  }
   const rows = await response.json();
   return Array.isArray(rows) && rows[0] ? rows[0] : null;
 }
@@ -370,11 +376,21 @@ export default async function handler(req, res) {
       oldProduct = await fetchProductImages(baseUrl, id, dbKey);
     }
 
-    const response = await fetch(fetchUrl, fetchOptions);
+    let response = await fetch(fetchUrl, fetchOptions);
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error(`[Admin-Products] Supabase ${req.method} failed:`, response.status, errorText);
-      throw new Error(`Supabase error: ${response.status} - ${errorText}`);
+      let errorText = await response.text();
+      if (/stock_qty/.test(errorText) && fetchOptions.body && fetchOptions.body.includes('"stock_qty"')) {
+        // The stock column arrives with discount_and_stock_setup.sql; saving the rest of the product still works.
+        const retryBody = JSON.parse(fetchOptions.body);
+        delete retryBody.stock_qty;
+        console.warn('[Admin-Products] products.stock_qty is missing; saved without stock. Run discount_and_stock_setup.sql.');
+        response = await fetch(fetchUrl, { ...fetchOptions, body: JSON.stringify(retryBody) });
+        errorText = response.ok ? '' : await response.text();
+      }
+      if (!response.ok) {
+        console.error(`[Admin-Products] Supabase ${req.method} failed:`, response.status, errorText);
+        throw new Error(`Supabase error: ${response.status} - ${errorText}`);
+      }
     }
 
     // Delete images that are no longer attached to the product (best effort).

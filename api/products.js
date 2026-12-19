@@ -4,6 +4,10 @@
  */
 
 // التحقق من النطاق المسموح
+// The stock column ships with discount_and_stock_setup.sql. Until that runs on
+// the project, the feed must keep serving prices instead of failing outright.
+let stockColumnSupported = null;
+
 export default async function handler(req, res) {
   // 1. التحقق من النطاق
   const origin = req.headers.origin || req.headers.referer || '';
@@ -110,8 +114,9 @@ export default async function handler(req, res) {
 
   try {
     const { id, ids } = req.query;
+    const includeStock = stockColumnSupported !== false;
     const selectFields = pricesMode
-      ? 'id,price,old_price,discount,is_out_of_stock,stock_qty,updated_at'
+      ? `id,price,old_price,discount,is_out_of_stock${includeStock ? ',stock_qty' : ''},updated_at`
       : '*';
     let fetchUrl = '';
 
@@ -131,14 +136,22 @@ export default async function handler(req, res) {
     }
 
     // 5. طلب البيانات من Supabase
-    const response = await fetch(fetchUrl, {
-      method: 'GET',
-      headers: {
-        'apikey': SUPABASE_KEY,
-        'Authorization': `Bearer ${SUPABASE_KEY}`,
-        'Content-Type': 'application/json'
+    const dbHeaders = {
+      'apikey': SUPABASE_KEY,
+      'Authorization': `Bearer ${SUPABASE_KEY}`,
+      'Content-Type': 'application/json'
+    };
+
+    let response = await fetch(fetchUrl, { method: 'GET', headers: dbHeaders });
+    if (!response.ok && includeStock) {
+      const errorText = await response.text();
+      if (!/stock_qty/.test(errorText)) {
+        throw new Error(`Supabase API error: ${response.status} - ${errorText}`);
       }
-    });
+      console.warn('[Products] products.stock_qty is missing; run discount_and_stock_setup.sql. Serving prices without stock.');
+      stockColumnSupported = false;
+      response = await fetch(fetchUrl.replace(',stock_qty', ''), { method: 'GET', headers: dbHeaders });
+    }
 
     if (!response.ok) {
       const errorText = await response.text();

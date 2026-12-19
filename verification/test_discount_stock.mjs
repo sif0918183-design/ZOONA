@@ -23,6 +23,8 @@ const ADMIN_HASH = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest('he
 
 let postedBody = null;
 let patchedBody = null;
+let patchBodies = [];
+let stockColumnMissing = false;
 let rpcCalls = [];
 let rpcStatus = 200;
 let rpcBody = '7';
@@ -55,6 +57,9 @@ global.fetch = async (url, options = {}) => {
     };
   }
   if (href.includes('/rest/v1/products?id=eq.1&select=') && method === 'GET') {
+    if (stockColumnMissing && href.includes('stock_qty')) {
+      return jsonResponse({ code: '42703', message: 'column products.stock_qty does not exist' }, 400);
+    }
     return jsonResponse([existingProduct]);
   }
   if (href.endsWith('/rest/v1/products') && method === 'POST') {
@@ -62,7 +67,12 @@ global.fetch = async (url, options = {}) => {
     return jsonResponse([{ id: 9, ...postedBody }], 201);
   }
   if (href.endsWith('/rest/v1/products?id=eq.1') && method === 'PATCH') {
-    patchedBody = JSON.parse(options.body);
+    const patchBody = JSON.parse(options.body);
+    patchBodies.push(patchBody);
+    if (stockColumnMissing && 'stock_qty' in patchBody) {
+      return jsonResponse({ code: '42703', message: 'column products.stock_qty does not exist' }, 400);
+    }
+    patchedBody = patchBody;
     return { ok: true, status: 204, json: async () => ({}), text: async () => '', headers: { get: () => null } };
   }
   throw new Error(`Unexpected fetch: ${method} ${href}`);
@@ -94,6 +104,7 @@ async function call({ method, id, body, action }) {
 function reset() {
   postedBody = null;
   patchedBody = null;
+  patchBodies = [];
   rpcCalls = [];
   rpcStatus = 200;
   rpcBody = '7';
@@ -222,5 +233,16 @@ const unauthRes = makeRes();
 await handler(unauthReq, unauthRes);
 assert.equal(unauthRes.statusCode, 401);
 assert.equal(rpcCalls.length, 0);
+
+// 14) Before the migration runs, the rest of the product still saves.
+reset();
+stockColumnMissing = true;
+res = await call({ method: 'PATCH', id: 1, body: { adminPassword: ADMIN_PASSWORD, discount: 10, stock_qty: 5 } });
+assert.equal(res.statusCode, 204);
+assert.equal(patchBodies.length, 2);
+assert.equal('stock_qty' in patchBodies[0], true);
+assert.equal('stock_qty' in patchBodies[1], false);
+assert.equal(patchedBody.discount, 10);
+assert.equal(patchedBody.old_price, 889);
 
 console.log('discount and stock tests passed');
