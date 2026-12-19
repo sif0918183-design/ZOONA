@@ -111,7 +111,7 @@ export default async function handler(req, res) {
   try {
     const { id, ids } = req.query;
     const selectFields = pricesMode
-      ? 'id,price,old_price,discount,is_out_of_stock,updated_at'
+      ? 'id,price,old_price,discount,is_out_of_stock,stock_qty,updated_at'
       : '*';
     let fetchUrl = '';
 

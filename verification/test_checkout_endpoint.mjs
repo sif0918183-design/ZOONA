@@ -23,6 +23,7 @@ let products = [];
 let coupons = [];
 let insertedOrder = null;
 let insertedOrderProducts = null;
+let stockPatches = [];
 
 function jsonResponse(body, status = 200) {
   return {
@@ -50,6 +51,10 @@ global.fetch = async (url, options = {}) => {
   if (href.endsWith('/rest/v1/order_products') && method === 'POST') {
     insertedOrderProducts = JSON.parse(options.body);
     return jsonResponse({}, 201);
+  }
+  if (href.includes('/rest/v1/products?id=eq.') && method === 'PATCH') {
+    stockPatches.push({ url: href, body: JSON.parse(options.body) });
+    return jsonResponse({}, 204);
   }
   if (href.includes('/rest/v1/orders?order_id=eq.') && method === 'DELETE') {
     return jsonResponse({});
@@ -97,6 +102,7 @@ function baseBody(overrides = {}) {
 function reset() {
   insertedOrder = null;
   insertedOrderProducts = null;
+  stockPatches = [];
   coupons = [];
   products = [{
     id: 1,
@@ -174,5 +180,46 @@ reset();
 res = await call(baseBody({ warehouse_selections: [] }));
 assert.equal(res.statusCode, 400);
 assert.equal(res.body.error, 'MISSING_DELIVERY_CITY');
+
+// 8) Stock drops the moment the order is recorded, not on delivery.
+reset();
+products[0].stock_qty = 5;
+res = await call(baseBody({ expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
+assert.equal(res.statusCode, 200);
+assert.equal(stockPatches.length, 1);
+assert.equal(stockPatches[0].body.stock_qty, 3);
+assert.equal(stockPatches[0].body.is_out_of_stock, false);
+
+// 9) Ordering more than the tracked stock is rejected without writing stock.
+reset();
+products[0].stock_qty = 1;
+res = await call(baseBody());
+assert.equal(res.statusCode, 409);
+assert.equal(res.body.error, 'INSUFFICIENT_STOCK');
+assert.equal(res.body.available, 1);
+assert.equal(stockPatches.length, 0);
+
+// 10) Untracked products (stock_qty null) are never written.
+reset();
+products[0].stock_qty = null;
+res = await call(baseBody({ expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
+assert.equal(res.statusCode, 200);
+assert.equal(stockPatches.length, 0);
+
+// 11) A tracked zero behaves like out of stock.
+reset();
+products[0].stock_qty = 0;
+res = await call(baseBody());
+assert.equal(res.statusCode, 409);
+assert.equal(res.body.error, 'INSUFFICIENT_STOCK');
+
+// 12) The last unit flips the product to out of stock.
+reset();
+products[0].stock_qty = 2;
+res = await call(baseBody({ expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
+assert.equal(res.statusCode, 200);
+assert.equal(stockPatches.length, 1);
+assert.equal(stockPatches[0].body.stock_qty, 0);
+assert.equal(stockPatches[0].body.is_out_of_stock, true);
 
 console.log('checkout endpoint tests passed');

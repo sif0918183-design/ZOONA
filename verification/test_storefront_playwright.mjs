@@ -55,7 +55,7 @@ const products = [
 ];
 
 const prices = [
-  { id: 1, price: 150, old_price: 180, discount: 17, is_out_of_stock: false, updated_at: new Date().toISOString() },
+  { id: 1, price: 150, old_price: 180, discount: 17, is_out_of_stock: false, stock_qty: 3, updated_at: new Date().toISOString() },
   { id: 2, price: 250, old_price: null, discount: null, is_out_of_stock: true, updated_at: new Date().toISOString() },
   { id: 3, price: 300, old_price: null, discount: null, is_out_of_stock: false, updated_at: new Date().toISOString() }
 ];
@@ -212,6 +212,46 @@ try {
   await page.evaluate(() => switchTab('cart'));
   await page.waitForSelector('.cart-unavailable-note', { timeout: 15000 });
   assert.equal(await page.locator('.checkout-btn').isDisabled(), true);
+
+  // 6) The category bar and sorting stay pinned while the page scrolls.
+  await page.close();
+
+  page = await newPage(browser);
+  const toolbarPosition = await page.evaluate(() => getComputedStyle(document.getElementById('storeToolbar')).position);
+  assert.equal(toolbarPosition, 'sticky');
+  assert.equal(await page.locator('#sortBar .sort-chip').count(), 5);
+
+  // 7) Sorting chips reorder the grid.
+  await page.locator('#sortBar .sort-chip[data-sort="price_desc"]').click();
+  let firstCardPrice = await page.locator('.product-price').first().textContent();
+  assert.match(firstCardPrice, /300/);
+  await page.locator('#sortBar .sort-chip[data-sort="price_asc"]').click();
+  firstCardPrice = await page.locator('.product-price').first().textContent();
+  assert.match(firstCardPrice, /150/);
+
+  // 8) Delivery estimate and low-stock hint show on the card.
+  const deliveryText = await page.locator('.product-delivery').first().textContent();
+  assert.match(deliveryText, /24-30/);
+  assert.match(await page.locator('.product-stock-hint').first().textContent(), /باقي 3/);
+
+  // 9) GA4 funnel events fire.
+  await page.evaluate(() => {
+    window.__gaEvents = [];
+    window.gtag = (command, eventName, params) => { if (command === 'event') window.__gaEvents.push({ name: eventName, params }); };
+  });
+  await page.locator('.product-card').first().click();
+  await page.waitForSelector('#productModal.show');
+  await page.waitForTimeout(200);
+  await page.locator('#modalAddBtn').click();
+  await page.waitForTimeout(200);
+  const events = await page.evaluate(() => window.__gaEvents);
+  const names = events.map(e => e.name);
+  assert.equal(names.includes('view_item'), true);
+  assert.equal(names.includes('add_to_cart'), true);
+  const addEvent = events.find(e => e.name === 'add_to_cart');
+  assert.equal(addEvent.params.currency, 'SDG');
+  assert.equal(addEvent.params.items.length, 1);
+  assert.ok(addEvent.params.items[0].item_id);
 
   console.log('storefront Playwright tests passed');
 } finally {

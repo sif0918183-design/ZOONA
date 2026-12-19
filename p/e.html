@@ -1944,7 +1944,7 @@
                     totalAmount.textContent = `${grandTotal.toLocaleString()} SDG`;
                 }
 
-                paymentType.textContent = allCod ? 'دفع عند الاستلام' : 'دفع مقدم (بعض المستودعات)';
+                paymentType.textContent = allCod ? 'دفع عند الاستلام — التوصيل خلال 24-30 ساعة' : 'دفع مقدم (بعض المستودعات)';
             } else {
                 summaryHTML += `<div class="summary-total summary-row" style="color:#a0aec0;">
                     <span>المجموع الكلي:</span>
@@ -2308,7 +2308,24 @@
                     saveUserInfo();
                     clearAffiliateIdFromStorage();
 
-                    successMsg.textContent = 'تم إرسال طلبك بنجاح! يمكنك الآن تحميل نسخة PDF من إيصال الطلب.';
+                    successMsg.textContent = 'تم إرسال طلبك بنجاح! سيصلك خلال 24-30 ساعة. يمكنك الآن تحميل نسخة PDF من إيصال الطلب.';
+
+                    try {
+                        if (typeof gtag === 'function') {
+                            gtag('event', 'purchase', {
+                                transaction_id: String(result.orderId || ''),
+                                currency: 'SDG',
+                                value: Number(serverOrder.total || 0),
+                                shipping: Number(serverOrder.shippingCost || 0),
+                                items: (cartItems || []).map(item => ({
+                                    item_id: String(item.id),
+                                    item_name: item.name || '',
+                                    price: Number(item.price || 0),
+                                    quantity: Number(item.quantity || 1)
+                                }))
+                            });
+                        }
+                    } catch (e) {}
                     orderIdElement.textContent = `رقم الطلب: ${result.orderId}`;
 
                     downloadBtn.classList.add('show');
@@ -2327,7 +2344,7 @@
                     console.log('✅ تم إرسال الطلب بنجاح:', result.orderId);
                 } catch (err) {
                     console.error('❌ خطأ في إرسال الطلب:', err);
-                    if (err.code === 'OUT_OF_STOCK' || err.code === 'PRODUCT_NOT_FOUND') {
+                    if (err.code === 'OUT_OF_STOCK' || err.code === 'INSUFFICIENT_STOCK' || err.code === 'PRODUCT_NOT_FOUND') {
                         errorMsg.textContent = (err.data && err.data.message) || 'أحد المنتجات لم يعد متاحاً.';
                         await fetchFreshCartProducts();
                     } else if (err.code === 'INVALID_COUPON') {

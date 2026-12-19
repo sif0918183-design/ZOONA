@@ -57,6 +57,7 @@ try {
 
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   let patchedBody = null;
+  let bulkBody = null;
 
   await page.route('**/*', async (route) => {
     const url = route.request().url();
@@ -65,7 +66,16 @@ try {
         patchedBody = JSON.parse(route.request().postData());
         return route.fulfill({ status: 204, body: '' });
       }
+      if (route.request().method() === 'POST') {
+        bulkBody = JSON.parse(route.request().postData());
+        return route.fulfill(jsonResponse({ success: true, updated: 3, percent: 20, stock_qty: 7 }));
+      }
       return route.fulfill(jsonResponse(products));
+    }
+    if (url.startsWith(`${BASE}/api/orders`)) {
+      const endpoint = decodeURIComponent(new URL(url).searchParams.get('endpoint') || '');
+      if (endpoint.startsWith('products')) return route.fulfill(jsonResponse(products));
+      return route.fulfill(jsonResponse([]));
     }
     if (url.startsWith(`${BASE}/`)) {
       return route.continue();
@@ -100,6 +110,13 @@ try {
   await page.locator('#imgGallery .img-gallery-item').nth(2).locator('button[title="حذف"]').click();
   assert.equal(await page.locator('#imgGallery .img-gallery-item').count(), 2);
 
+  // A percentage sets the struck-through price and never the selling price.
+  await page.locator('#fPrice').fill('1000');
+  await page.locator('#fDiscount').fill('20');
+  assert.equal(await page.locator('#fOldPrice').inputValue(), '1250');
+  assert.equal(await page.locator('#fPrice').inputValue(), '1000');
+  await page.locator('#fStock').fill('4');
+
   // Save and verify the payload carries the primary image and the remaining extra.
   await page.locator('#formSubmitBtn').click();
   await page.waitForSelector('#formModal', { state: 'hidden', timeout: 15000 });
@@ -108,6 +125,58 @@ try {
   assert.equal(patchedBody.image_file_id, 'file-2');
   assert.equal(patchedBody.additional_images.length, 1);
   assert.match(patchedBody.additional_images[0].url, /1\.jpg/);
+  assert.equal(patchedBody.price, 1000);
+  assert.equal(patchedBody.discount, 20);
+  assert.equal(patchedBody.old_price, 1250);
+  assert.equal(patchedBody.stock_qty, 4);
+  assert.equal(patchedBody.is_out_of_stock, false);
+
+  // Warehouse-wide discount from the control panel.
+  await page.close();
+  const controlPage = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  controlPage.on('dialog', (dialog) => dialog.accept());
+  await controlPage.route('**/*', async (route) => {
+    const url = route.request().url();
+    if (url.startsWith(`${BASE}/api/admin-products`)) {
+      if (route.request().method() === 'POST') {
+        bulkBody = JSON.parse(route.request().postData());
+        return route.fulfill(jsonResponse({ success: true, updated: 3, percent: 20 }));
+      }
+      return route.fulfill(jsonResponse(products));
+    }
+    if (url.startsWith(`${BASE}/api/orders`)) {
+      const endpoint = decodeURIComponent(new URL(url).searchParams.get('endpoint') || '');
+      if (endpoint.startsWith('products')) return route.fulfill(jsonResponse(products));
+      return route.fulfill(jsonResponse([]));
+    }
+    if (url.startsWith(`${BASE}/`)) return route.continue();
+    if (url.startsWith('https://ik.imagekit.io/')) {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+    }
+    return route.abort();
+  });
+  await controlPage.addInitScript(() => {
+    localStorage.setItem('admin_auth', JSON.stringify({
+      auth: '1',
+      password: 'test-password',
+      expiry: Date.now() + 86400000
+    }));
+  });
+  await controlPage.goto(`${BASE}/p/admin-controlm.html`, { waitUntil: 'domcontentloaded' });
+  await controlPage.evaluate(() => showTab('products'));
+  controlPage.on('pageerror', (err) => console.error('PAGE ERROR:', err.message));
+  await controlPage.waitForSelector('#products-tab button:has-text("خصم على المستودع")', { timeout: 15000 });
+  await controlPage.locator('#products-tab button:has-text("خصم على المستودع")').click();
+  await controlPage.waitForSelector('#bulkDiscountModal', { state: 'visible', timeout: 10000 });
+  assert.equal(await controlPage.locator('#bulkDiscountModal .pct-chip').count(), 5);
+  await controlPage.locator('#bulkDiscountModal .pct-chip[data-pct="20"]').click();
+  assert.equal(await controlPage.locator('#bulkDiscountPercent').inputValue(), '20');
+  await controlPage.locator('#bulkDiscountModal button:has-text("تطبيق الخصم")').click();
+  await controlPage.waitForFunction(() => {
+    const el = document.getElementById('bulkDiscountMessage');
+    return el && el.textContent.includes('تم تطبيق');
+  }, { timeout: 15000 });
+  assert.deepEqual(bulkBody, { percent: 20, warehouse: null });
 
   console.log('admin UI Playwright tests passed');
 } finally {

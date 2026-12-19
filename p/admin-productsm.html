@@ -510,15 +510,22 @@ textarea.form-control{resize:vertical;min-height:80px}
         </div>
         <div class="form-group">
           <label class="form-label">السعر قبل الخصم (SDG)</label>
-          <input type="number" id="fOldPrice" class="form-control" placeholder="اختياري" min="0" oninput="calcDiscount()">
+          <input type="number" id="fOldPrice" class="form-control" placeholder="يُحسب من نسبة الخصم" min="0" oninput="syncPercentFromOldPrice()">
         </div>
       </div>
 
       <!-- Discount -->
       <div class="form-group">
         <label class="form-label">نسبة الخصم (%)</label>
-        <input type="number" id="fDiscount" class="form-control" placeholder="تُحسب تلقائياً أو أدخلها يدوياً" min="0" max="100">
+        <input type="number" id="fDiscount" class="form-control" placeholder="أدخل النسبة مثل 20" min="0" max="94" oninput="syncOldPriceFromPercent()">
         <div id="discountHint" style="font-size:12px;color:#888;margin-top:4px;display:none"></div>
+      </div>
+
+      <!-- Stock -->
+      <div class="form-group">
+        <label class="form-label">الكمية المتوفرة</label>
+        <input type="number" id="fStock" class="form-control" placeholder="اتركه فارغًا إذا كانت الكمية غير محددة" min="0">
+        <div style="font-size:12px;color:#888;margin-top:4px;">0 = نفدت الكمية تلقائيًا. تنقص الكمية مع كل طلب يُسجّل.</div>
       </div>
 
       <!-- Description -->
@@ -965,6 +972,11 @@ function renderProducts() {
         ${p.warehouse_note ? `<div style="font-size:11px; color:#e65100; background:#fff3e0; padding:2px 6px; border-radius:4px; font-weight:700; margin-bottom:4px; display:inline-block;"><i class="fas fa-info-circle"></i> ${p.warehouse_note}</div>` : ''}
         <div class="prod-price">${Number(p.price).toLocaleString()} SDG</div>
         ${p.old_price ? `<div class="prod-old">${Number(p.old_price).toLocaleString()} SDG</div>` : ''}
+        ${(p.stock_qty === null || p.stock_qty === undefined)
+          ? `<div style="font-size:11px; color:#999; margin-bottom:6px;">الكمية غير محددة</div>`
+          : (Number(p.stock_qty) <= 0
+            ? `<div style="font-size:11px; color:#d32f2f; font-weight:800; margin-bottom:6px;">نفدت الكمية</div>`
+            : `<div style="font-size:11px; color:#2E7D32; font-weight:800; margin-bottom:6px;">متوفر: ${Number(p.stock_qty)}</div>`)}
         <div class="prod-actions">
           <button class="act-btn edit-btn" onclick="openEditModal(${p.id})"><i class="fas fa-pen"></i> تعديل</button>
           <button class="act-btn del-btn" onclick="openDeleteModal(${p.id},'${p.name.replace(/'/g,"\\'")}')"><i class="fas fa-trash"></i> حذف</button>
@@ -1007,6 +1019,7 @@ function openEditModal(id) {
   document.getElementById('fPrice').value = p.price;
   document.getElementById('fOldPrice').value = p.old_price || '';
   document.getElementById('fDiscount').value = p.discount || '';
+  document.getElementById('fStock').value = (p.stock_qty === null || p.stock_qty === undefined) ? '' : p.stock_qty;
   document.getElementById('fDesc').value = p.description || '';
   document.getElementById('fWarehouse').value = p.warehouse || 'الخرطوم';
   document.getElementById('fWarehouseNote').value = p.warehouse_note || '';
@@ -1053,19 +1066,49 @@ function resetForm() {
 }
 
 // ── Discount Calculator ──
-function calcDiscount() {
+// The selling price never moves: a percentage only sets the struck-through price.
+function syncOldPriceFromPercent() {
+  const price = parseFloat(document.getElementById('fPrice').value);
+  const percent = parseFloat(document.getElementById('fDiscount').value);
+  const oldInput = document.getElementById('fOldPrice');
+  const hint = document.getElementById('discountHint');
+
+  if (price > 0 && percent > 0 && percent < 95) {
+    const oldPrice = Math.ceil(price / (1 - percent / 100));
+    oldInput.value = oldPrice;
+    hint.style.display = 'block';
+    hint.style.color = '#2E7D32';
+    hint.textContent = `السعر الحالي يبقى ${price.toLocaleString()} ج.س — السعر المشطوب سيظهر ${oldPrice.toLocaleString()} ج.س.`;
+    return;
+  }
+
+  if (!percent) hint.style.display = 'none';
+}
+
+function syncPercentFromOldPrice() {
   const price = parseFloat(document.getElementById('fPrice').value);
   const old = parseFloat(document.getElementById('fOldPrice').value);
   const hint = document.getElementById('discountHint');
+
   if (price > 0 && old > price) {
-    const pct = Math.round((1 - price / old) * 100);
-    document.getElementById('fDiscount').value = pct;
-    hint.textContent = `✅ الخصم المحسوب: ${pct}%`;
+    const percent = Math.round((1 - price / old) * 100);
+    document.getElementById('fDiscount').value = percent;
     hint.style.display = 'block';
     hint.style.color = '#2E7D32';
-  } else {
-    hint.style.display = 'none';
+    hint.textContent = `✅ الخصم المحسوب: ${percent}% (السعر الحالي ${price.toLocaleString()} ج.س)`;
+    return;
   }
+
+  hint.style.display = 'none';
+}
+
+function calcDiscount() {
+  const percent = parseFloat(document.getElementById('fDiscount').value);
+  if (percent > 0) {
+    syncOldPriceFromPercent();
+    return;
+  }
+  syncPercentFromOldPrice();
 }
 
 // ── Image Tabs ──
@@ -1321,6 +1364,10 @@ async function submitForm(e) {
     price: Number(document.getElementById('fPrice').value) || 0,
     old_price: Number(document.getElementById('fOldPrice').value) || null,
     discount: Number(document.getElementById('fDiscount').value) || null,
+    stock_qty: (() => {
+      const raw = document.getElementById('fStock').value;
+      return raw === '' ? null : Math.max(0, Math.trunc(Number(raw)));
+    })(),
     description: document.getElementById('fDesc').value.trim(),
     warehouse: document.getElementById('fWarehouse').value,
     warehouse_note: document.getElementById('fWarehouseNote') ? document.getElementById('fWarehouseNote').value.trim() : '',

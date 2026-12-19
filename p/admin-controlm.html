@@ -795,9 +795,17 @@
                 <input id="searchProducts" placeholder=" ابحث في المنتجات" type="text" />
             </div>
 
-            <button class="btn btn-primary" onclick="showAddProductModal()" style="margin-bottom: 20px;">
-                <i class="fas fa-plus"></i> إضافة منتج جديد
-            </button>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px;">
+                <button class="btn btn-primary" onclick="showAddProductModal()" style="margin: 0;">
+                    <i class="fas fa-plus"></i> إضافة منتج جديد
+                </button>
+                <button class="btn" onclick="openBulkDiscountModal()" style="background: #e63946; color: #fff; margin: 0;">
+                    <i class="fas fa-percent"></i> خصم على المستودع
+                </button>
+                <button class="btn" onclick="openBulkStockModal()" style="background: #2a4365; color: #fff; margin: 0;">
+                    <i class="fas fa-boxes-stacked"></i> كمية للمستودع
+                </button>
+            </div>
 
             <div class="loading" id="productsLoading">
                 <i class="fas fa-spinner fa-spin"></i>
@@ -812,6 +820,7 @@
                             <th>العمولة</th>
                             <th>رابط المنتج</th>
                             <th>تاريخ الإضافة</th>
+                            <th>السعر / الخصم / الكمية</th>
                             <th>الحالة</th>
                             <th>الإجراءات</th>
                         </tr>
@@ -821,6 +830,74 @@
             </div>
         </div>
     </div>
+
+    <!-- Modal: خصم على المستودع -->
+    <div id="bulkDiscountModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1100; align-items: center; justify-content: center; padding: 16px;">
+        <div style="background: #fff; border-radius: 14px; padding: 24px; width: 100%; max-width: 460px; max-height: 90vh; overflow-y: auto;">
+            <h3 style="margin: 0 0 6px; color: #1a202c;"><i class="fas fa-percent" style="color: #e63946;"></i> خصم على المستودع</h3>
+            <p style="margin: 0 0 16px; font-size: 13px; color: #4a5568; line-height: 1.7;">
+                السعر الحالي لن يتغيّر. سيُحسب <b>السعر المشطوب</b> من النسبة المختارة، ويظهر الخصم على المنتجات في المتجر.
+            </p>
+
+            <label class="form-label" style="font-weight: 700;">المستودع</label>
+            <select id="bulkDiscountWarehouse" class="form-control" style="margin-bottom: 16px;"></select>
+
+            <label class="form-label" style="font-weight: 700;">نسبة الخصم</label>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
+                <button type="button" class="pct-chip" data-pct="10" onclick="pickBulkDiscount(10)">10%</button>
+                <button type="button" class="pct-chip" data-pct="15" onclick="pickBulkDiscount(15)">15%</button>
+                <button type="button" class="pct-chip" data-pct="20" onclick="pickBulkDiscount(20)">20%</button>
+                <button type="button" class="pct-chip" data-pct="25" onclick="pickBulkDiscount(25)">25%</button>
+                <button type="button" class="pct-chip" data-pct="30" onclick="pickBulkDiscount(30)">30%</button>
+            </div>
+            <input id="bulkDiscountPercent" type="number" min="1" max="94" class="form-control" placeholder="أو أدخل نسبة يدويًا (1 - 94)" style="margin-bottom: 8px;" />
+            <div id="bulkDiscountHint" style="font-size: 12px; color: #718096; margin-bottom: 14px;">مثال: سعر 100,000 بخصم 20% ← السعر المشطوب 125,000، والسعر الحالي يبقى 100,000.</div>
+
+            <div id="bulkDiscountMessage" style="font-size: 13px; font-weight: 700; margin-bottom: 14px;"></div>
+
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-primary" onclick="applyBulkDiscount()" style="flex: 1;">تطبيق الخصم</button>
+                <button type="button" class="btn" onclick="applyBulkClearDiscount()" style="background: #718096; color: #fff;">إزالة الخصم</button>
+                <button type="button" class="btn" onclick="closeBulkDiscountModal()" style="background: #e2e8f0; color: #2d3748;">إلغاء</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: كمية على المستودع -->
+    <div id="bulkStockModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1100; align-items: center; justify-content: center; padding: 16px;">
+        <div style="background: #fff; border-radius: 14px; padding: 24px; width: 100%; max-width: 460px;">
+            <h3 style="margin: 0 0 6px; color: #1a202c;"><i class="fas fa-boxes-stacked" style="color: #2a4365;"></i> كمية المتوفر للمستودع</h3>
+            <p style="margin: 0 0 16px; font-size: 13px; color: #4a5568; line-height: 1.7;">
+                تضع الكمية نفسها لكل منتجات المستودع المختار. تنقص الكمية تلقائيًا بمقدار كل وحدة عند تسجيل الطلب، وتصبح «نفدت الكمية» عند الصفر.
+            </p>
+
+            <label class="form-label" style="font-weight: 700;">المستودع</label>
+            <select id="bulkStockWarehouse" class="form-control" style="margin-bottom: 16px;"></select>
+
+            <label class="form-label" style="font-weight: 700;">الكمية لكل منتج</label>
+            <input id="bulkStockQty" type="number" min="0" class="form-control" placeholder="مثال: 10" style="margin-bottom: 14px;" />
+
+            <div id="bulkStockMessage" style="font-size: 13px; font-weight: 700; margin-bottom: 14px;"></div>
+
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-primary" onclick="applyBulkStock()" style="flex: 1;">تطبيق الكمية</button>
+                <button type="button" class="btn" onclick="closeBulkStockModal()" style="background: #e2e8f0; color: #2d3748;">إلغاء</button>
+            </div>
+        </div>
+    </div>
+
+    <style>
+        .pct-chip { border: 1.5px solid #e63946; background: #fff; color: #e63946; border-radius: 999px; padding: 8px 16px; font-weight: 800; font-size: 14px; cursor: pointer; font-family: inherit; }
+        .pct-chip.active, .pct-chip:hover { background: #e63946; color: #fff; }
+        #bulkDiscountModal .form-label, #bulkStockModal .form-label { display: block; margin-bottom: 6px; font-size: 13px; color: #2d3748; }
+        #bulkDiscountModal .form-control, #bulkStockModal .form-control {
+            width: 100%; box-sizing: border-box; padding: 10px 12px;
+            border: 1.5px solid #e2e8f0; border-radius: 10px;
+            font-family: inherit; font-size: 14px; background: #fff;
+        }
+        #bulkDiscountModal .form-control:focus, #bulkStockModal .form-control:focus { outline: none; border-color: #e63946; }
+        .price-stock-cell { min-width: 110px; line-height: 1.35; }
+    </style>
 
     <!-- Modal إضافة/تعديل منتج -->
     <div id="productModal" style="align-items: center; background: rgba(0,0,0,0.5); display: none; height: 100%; justify-content: center; left: 0; position: fixed; top: 0; width: 100%; z-index: 1000;">
@@ -1189,6 +1266,16 @@
             window.copyOrderSummary = copyOrderSummary;
             window.markCommissionPaid = markCommissionPaid;
             window.saveCommissionSettings = saveCommissionSettings;
+
+            // Bulk warehouse actions
+            window.openBulkDiscountModal = openBulkDiscountModal;
+            window.closeBulkDiscountModal = closeBulkDiscountModal;
+            window.pickBulkDiscount = pickBulkDiscount;
+            window.applyBulkDiscount = applyBulkDiscount;
+            window.applyBulkClearDiscount = applyBulkClearDiscount;
+            window.openBulkStockModal = openBulkStockModal;
+            window.closeBulkStockModal = closeBulkStockModal;
+            window.applyBulkStock = applyBulkStock;
 
             // Coupons Functions
             window.loadCoupons = loadCoupons;
@@ -2098,10 +2185,172 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                 } catch (error) {
                     console.error('خطأ في تحميل المنتجات:', error);
                     document.getElementById('productsBody').innerHTML = 
-                        '<tr><td colspan="6" style="text-align: center; color: #e53e3e; padding: 20px;">حدث خطأ في تحميل المنتجات</td></tr>';
+                        '<tr><td colspan="7" style="text-align: center; color: #e53e3e; padding: 20px;">حدث خطأ في تحميل المنتجات</td></tr>';
                 } finally {
                     loadingElement.style.display = 'none';
                     tableElement.style.display = 'table';
+                }
+            }
+
+            function escapeAttr(value) {
+                return String(value == null ? '' : value)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            }
+
+            function priceDiscountStockCell(product) {
+                const price = Number(product.price || 0);
+                const oldPrice = product.old_price ? Number(product.old_price) : null;
+                const discount = product.discount ? Number(product.discount) : null;
+                const stock = (product.stock_qty === null || product.stock_qty === undefined) ? null : Number(product.stock_qty);
+
+                const priceLine = `<div style="font-weight: 800; color: #1a202c;">${price.toLocaleString()} ج.س</div>`;
+                const oldLine = oldPrice ? `<div style="font-size: 11px; color: #a0aec0; text-decoration: line-through;">${oldPrice.toLocaleString()} ج.س</div>` : '';
+                const discountLine = discount ? `<div style="font-size: 11px; color: #e63946; font-weight: 800;">خصم ${discount}%</div>` : '';
+
+                let stockLine = '';
+                if (stock === null) {
+                    stockLine = `<div style="font-size: 11px; color: #a0aec0;">الكمية غير محددة</div>`;
+                } else if (stock <= 0) {
+                    stockLine = `<div style="font-size: 11px; color: #e53e3e; font-weight: 800;">نفدت الكمية</div>`;
+                } else if (stock <= 5) {
+                    stockLine = `<div style="font-size: 11px; color: #dd6b20; font-weight: 800;">باقي ${stock}</div>`;
+                } else {
+                    stockLine = `<div style="font-size: 11px; color: #2f855a; font-weight: 700;">متوفر: ${stock}</div>`;
+                }
+
+                return `<div class="price-stock-cell">${priceLine}${oldLine}${discountLine}${stockLine}</div>`;
+            }
+
+            function warehouseOptionsHtml() {
+                const seen = new Set();
+                (allProducts || []).forEach((product) => {
+                    const name = String(product.warehouse || '').trim();
+                    if (name) seen.add(name);
+                });
+                const options = Array.from(seen).sort((a, b) => a.localeCompare(b, 'ar'))
+                    .map((name) => `<option value="${escapeAttr(name)}">${escapeAttr(name)}</option>`)
+                    .join('');
+                return `<option value="">كل المستودعات</option>${options}`;
+            }
+
+            function openBulkDiscountModal() {
+                document.getElementById('bulkDiscountWarehouse').innerHTML = warehouseOptionsHtml();
+                document.getElementById('bulkDiscountPercent').value = '';
+                document.getElementById('bulkDiscountMessage').textContent = '';
+                document.querySelectorAll('#bulkDiscountModal .pct-chip').forEach((chip) => chip.classList.remove('active'));
+                document.getElementById('bulkDiscountModal').style.display = 'flex';
+            }
+
+            function closeBulkDiscountModal() {
+                document.getElementById('bulkDiscountModal').style.display = 'none';
+            }
+
+            function pickBulkDiscount(percent) {
+                document.getElementById('bulkDiscountPercent').value = percent;
+                document.querySelectorAll('#bulkDiscountModal .pct-chip').forEach((chip) => {
+                    chip.classList.toggle('active', Number(chip.dataset.pct) === Number(percent));
+                });
+            }
+
+            async function bulkProductAction(action, payload) {
+                const password = getAdminPassword();
+                const response = await fetch(`/api/admin-products?action=${action}&adminPassword=${encodeURIComponent(password)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || 'تعذّر تنفيذ العملية');
+                return data;
+            }
+
+            async function applyBulkDiscount() {
+                const percent = Number(document.getElementById('bulkDiscountPercent').value);
+                const warehouse = document.getElementById('bulkDiscountWarehouse').value;
+                const message = document.getElementById('bulkDiscountMessage');
+
+                if (!percent || percent < 1 || percent > 94) {
+                    message.style.color = '#e53e3e';
+                    message.textContent = 'أدخل نسبة بين 1 و 94';
+                    return;
+                }
+
+                const scope = warehouse || 'كل المستودعات';
+                if (!confirm(`تطبيق خصم ${percent}% على ${scope}؟\nالسعر الحالي لن يتغيّر، وسيُحسب السعر المشطوب من النسبة.`)) return;
+
+                message.style.color = '#2a4365';
+                message.textContent = 'جاري التطبيق...';
+
+                try {
+                    const data = await bulkProductAction('bulk_discount', { percent, warehouse: warehouse || null });
+                    message.style.color = '#2e7d32';
+                    message.textContent = `تم تطبيق خصم ${data.percent}% على ${data.updated} منتج في ${scope}.`;
+                    await loadProducts();
+                } catch (error) {
+                    message.style.color = '#e53e3e';
+                    message.textContent = error.message;
+                }
+            }
+
+            async function applyBulkClearDiscount() {
+                const warehouse = document.getElementById('bulkDiscountWarehouse').value;
+                const message = document.getElementById('bulkDiscountMessage');
+                const scope = warehouse || 'كل المستودعات';
+
+                if (!confirm(`إزالة الخصم عن ${scope}؟\nالسعر الحالي يبقى كما هو.`)) return;
+
+                message.style.color = '#2a4365';
+                message.textContent = 'جاري الإزالة...';
+
+                try {
+                    const data = await bulkProductAction('bulk_clear_discount', { warehouse: warehouse || null });
+                    message.style.color = '#2e7d32';
+                    message.textContent = `تم إزالة الخصم عن ${data.updated} منتج في ${scope}.`;
+                    await loadProducts();
+                } catch (error) {
+                    message.style.color = '#e53e3e';
+                    message.textContent = error.message;
+                }
+            }
+
+            function openBulkStockModal() {
+                document.getElementById('bulkStockWarehouse').innerHTML = warehouseOptionsHtml();
+                document.getElementById('bulkStockQty').value = '';
+                document.getElementById('bulkStockMessage').textContent = '';
+                document.getElementById('bulkStockModal').style.display = 'flex';
+            }
+
+            function closeBulkStockModal() {
+                document.getElementById('bulkStockModal').style.display = 'none';
+            }
+
+            async function applyBulkStock() {
+                const raw = document.getElementById('bulkStockQty').value;
+                const warehouse = document.getElementById('bulkStockWarehouse').value;
+                const message = document.getElementById('bulkStockMessage');
+
+                if (raw === '' || Number(raw) < 0) {
+                    message.style.color = '#e53e3e';
+                    message.textContent = 'أدخل كمية صحيحة (0 أو أكثر)';
+                    return;
+                }
+
+                const quantity = Number(raw);
+                const scope = warehouse || 'كل المستودعات';
+                if (!confirm(`تحديد الكمية ${quantity} لكل منتج في ${scope}؟`)) return;
+
+                message.style.color = '#2a4365';
+                message.textContent = 'جاري التطبيق...';
+
+                try {
+                    const data = await bulkProductAction('bulk_stock', { stock_qty: quantity, warehouse: warehouse || null });
+                    message.style.color = '#2e7d32';
+                    message.textContent = `تم تحديد الكمية ${data.stock_qty} لـ ${data.updated} منتج في ${scope}.`;
+                    await loadProducts();
+                } catch (error) {
+                    message.style.color = '#e53e3e';
+                    message.textContent = error.message;
                 }
             }
 
@@ -2115,7 +2364,7 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                 );
                 
                 if (filteredProducts.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 30px; color: #718096;">لا توجد منتجات</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 30px; color: #718096;">لا توجد منتجات</td></tr>';
                     return;
                 }
                 
@@ -2128,6 +2377,7 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                         <td class="commission-display">${product.commission || 0} ج.س</td>
                         <td><a href="${product.url || '#'}" target="_blank" style="color: #3182ce; text-decoration: none;">عرض المنتج</a></td>
                         <td>${formatDateEnglish(product.created_at)}</td>
+                        <td>${priceDiscountStockCell(product)}</td>
                         <td><span class="status-badge status-${getStatusClass(product.status)}">${getStatusText(product.status)}</span></td>
                         <td>
                             <div style="display: flex; gap: 5px;">

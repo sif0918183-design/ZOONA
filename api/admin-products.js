@@ -67,8 +67,56 @@ function sanitizeImageFields(bodyData) {
   return bodyData;
 }
 
+const MIN_DISCOUNT_PERCENT = 1;
+const MAX_DISCOUNT_PERCENT = 94;
+
+function coerceStockQty(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.max(0, Math.trunc(parsed));
+}
+
+function oldPriceForPercent(price, percent) {
+  const base = Number(price);
+  if (!Number.isFinite(base) || base <= 0) return null;
+  return Math.ceil(base / (1 - percent / 100));
+}
+
+// The selling price never moves: a percentage only sets the struck-through price.
+function applyDiscountRules(bodyData, knownPrice) {
+  if (!bodyData || typeof bodyData !== 'object' || !('discount' in bodyData)) return;
+
+  const raw = bodyData.discount;
+  const percent = raw === null || raw === undefined || raw === '' ? null : Number(raw);
+
+  if (percent === null || !Number.isFinite(percent) || percent <= 0) {
+    bodyData.discount = null;
+    if (!('old_price' in bodyData) || bodyData.old_price === null || bodyData.old_price === '') {
+      bodyData.old_price = null;
+    }
+    return;
+  }
+
+  const clamped = Math.min(MAX_DISCOUNT_PERCENT, Math.max(MIN_DISCOUNT_PERCENT, Math.round(percent)));
+  bodyData.discount = clamped;
+
+  const price = Number(bodyData.price !== undefined && bodyData.price !== null ? bodyData.price : knownPrice);
+  if (Number.isFinite(price) && price > 0) {
+    bodyData.old_price = oldPriceForPercent(price, clamped);
+  }
+}
+
+// A tracked quantity decides availability; zero means sold out.
+function applyStockRules(bodyData) {
+  if (!bodyData || typeof bodyData !== 'object' || !('stock_qty' in bodyData)) return;
+  const stock = coerceStockQty(bodyData.stock_qty);
+  bodyData.stock_qty = stock;
+  if (stock !== null) bodyData.is_out_of_stock = stock <= 0;
+}
+
 async function fetchProductImages(baseUrl, id, dbKey) {
-  const url = `${baseUrl}?id=eq.${encodeURIComponent(id)}&select=image,image_file_id,additional_images`;
+  const url = `${baseUrl}?id=eq.${encodeURIComponent(id)}&select=image,image_file_id,additional_images,price,stock_qty`;
   const response = await fetch(url, {
     headers: { apikey: dbKey, Authorization: `Bearer ${dbKey}` }
   });
@@ -206,6 +254,70 @@ export default async function handler(req, res) {
   try {
     const { id } = req.query;
     const baseUrl = `${SUPABASE_URL}/rest/v1/products`;
+
+    // 5. Bulk warehouse actions (one RPC call instead of hundreds of row updates)
+    const action = String((req.query && req.query.action) || '').trim();
+    const bulkActions = ['bulk_discount', 'bulk_stock', 'bulk_clear_discount'];
+    if (req.method === 'POST' && bulkActions.includes(action)) {
+      const payload = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      const warehouse = payload.warehouse ? String(payload.warehouse).trim() : null;
+      const rpcKey = SERVICE_KEY || SUPABASE_KEY;
+
+      const callRpc = async (fn, args) => {
+        const rpcRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+          method: 'POST',
+          headers: { apikey: rpcKey, Authorization: `Bearer ${rpcKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(args)
+        });
+        const text = await rpcRes.text().catch(() => '');
+        if (!rpcRes.ok) {
+          console.error('[Admin-Products] RPC failed:', fn, rpcRes.status, text);
+          if (/PGRST202|does not exist|Could not find the function/i.test(text)) {
+            const missing = new Error('MIGRATION_REQUIRED');
+            missing.code = 'MIGRATION_REQUIRED';
+            throw missing;
+          }
+          throw new Error(`RPC ${fn} failed: ${rpcRes.status}`);
+        }
+        const updated = Number(text);
+        return Number.isFinite(updated) ? updated : 0;
+      };
+
+      try {
+        if (action === 'bulk_discount') {
+          const percent = Number(payload.percent);
+          if (!Number.isFinite(percent) || percent < MIN_DISCOUNT_PERCENT || percent > MAX_DISCOUNT_PERCENT) {
+            return res.status(400).json({ error: `نسبة الخصم يجب أن تكون بين ${MIN_DISCOUNT_PERCENT} و ${MAX_DISCOUNT_PERCENT}` });
+          }
+          const updated = await callRpc('apply_warehouse_discount', { p_percent: percent, p_warehouse: warehouse });
+          console.info('[Admin-Products] bulk discount:', percent, warehouse || 'all', '->', updated);
+          return res.status(200).json({ success: true, updated, percent: Math.round(percent), warehouse });
+        }
+
+        if (action === 'bulk_clear_discount') {
+          const updated = await callRpc('clear_warehouse_discount', { p_warehouse: warehouse });
+          console.info('[Admin-Products] cleared discount:', warehouse || 'all', '->', updated);
+          return res.status(200).json({ success: true, updated, warehouse });
+        }
+
+        const stock = coerceStockQty(payload.stock_qty);
+        if (stock === null) {
+          return res.status(400).json({ error: 'أدخل كمية صحيحة (0 أو أكثر)' });
+        }
+        const updated = await callRpc('apply_warehouse_stock', { p_qty: stock, p_warehouse: warehouse });
+        console.info('[Admin-Products] bulk stock:', stock, warehouse || 'all', '->', updated);
+        return res.status(200).json({ success: true, updated, stock_qty: stock, warehouse });
+      } catch (bulkError) {
+        if (bulkError.code === 'MIGRATION_REQUIRED') {
+          return res.status(400).json({
+            error: 'هذه الميزة تحتاج تنفيذ ملف discount_and_stock_setup.sql في محرر SQL في Supabase أولًا',
+            code: 'MIGRATION_REQUIRED'
+          });
+        }
+        return res.status(500).json({ error: 'تعذّر تنفيذ العملية', details: bulkError.message });
+      }
+    }
+
     const dbKey = SERVICE_KEY || SUPABASE_KEY;
     let fetchUrl = '';
     let fetchOptions = {
@@ -233,6 +345,8 @@ export default async function handler(req, res) {
         delete bodyData.adminPassword;
         delete bodyData.action;
         sanitizeImageFields(bodyData);
+        applyStockRules(bodyData);
+        applyDiscountRules(bodyData, null);
       }
       fetchOptions.body = JSON.stringify(bodyData);
     }
@@ -245,6 +359,8 @@ export default async function handler(req, res) {
         delete bodyData.adminPassword;
         delete bodyData.action;
         sanitizeImageFields(bodyData);
+        applyStockRules(bodyData);
+        applyDiscountRules(bodyData, oldProduct ? oldProduct.price : null);
       }
       fetchOptions.body = JSON.stringify({ ...bodyData, updated_at: new Date().toISOString() });
     }

@@ -53,7 +53,7 @@ global.fetch = async (url, options = {}) => {
   if (href.includes('/rest/v1/admin_settings?key=eq.admin_password')) {
     return jsonResponse([{ value: ADMIN_HASH }]);
   }
-  if (href.includes('/rest/v1/products?id=eq.1&select=image,image_file_id,additional_images')) {
+  if (href.includes('/rest/v1/products?id=eq.1&select=image,image_file_id,additional_images,price,stock_qty')) {
     return jsonResponse([oldProduct]);
   }
   if (href.endsWith('/rest/v1/products') && method === 'POST') {

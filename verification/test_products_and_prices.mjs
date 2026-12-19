@@ -33,9 +33,9 @@ function jsonResponse(body) {
 
 global.fetch = async (url) => {
   lastFetchUrl = String(url);
-  if (lastFetchUrl.includes('select=id,price,old_price,discount,is_out_of_stock,updated_at')) {
-    return jsonResponse(products.map(({ id, price, old_price, discount, is_out_of_stock, updated_at }) => ({
-      id, price, old_price, discount, is_out_of_stock, updated_at
+  if (lastFetchUrl.includes('select=id,price,old_price,discount,is_out_of_stock,stock_qty,updated_at')) {
+    return jsonResponse(products.map(({ id, price, old_price, discount, is_out_of_stock, stock_qty, updated_at }) => ({
+      id, price, old_price, discount, is_out_of_stock, stock_qty, updated_at
     })));
   }
   return jsonResponse(products);
@@ -74,7 +74,7 @@ res = await call(productsHandler, { query: { prices: '1' } });
 assert.equal(res.statusCode, 200);
 assert.match(res.headers['cache-control'], /no-store/);
 assert.equal(res.body.length, 2);
-assert.deepEqual(Object.keys(res.body[0]).sort(), ['discount', 'id', 'is_out_of_stock', 'old_price', 'price', 'updated_at'].sort());
+assert.deepEqual(Object.keys(res.body[0]).sort(), ['discount', 'id', 'is_out_of_stock', 'old_price', 'price', 'stock_qty', 'updated_at'].sort());
 
 res = await call(productsHandler, { query: { prices: '1', ids: '1' } });
 assert.equal(res.statusCode, 200);

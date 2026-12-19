@@ -21,6 +21,7 @@ node verification/test_imagekit_lookup.mjs
 node verification/test_seo_pages.mjs
 node verification/test_affiliate_login.mjs
 node verification/test_products_and_prices.mjs
+node verification/test_discount_stock.mjs
 ```
 
 Browser tests use Playwright with the system Chromium:
@@ -41,6 +42,14 @@ node verification/test_admin_ui_playwright.mjs
 - `lib/imagekit.js#findImageKitFileIdByUrl` matches ImageKit files by the tail of the URL path, because the account id (`ik.imagekit.io/<accountId>/...`) is part of the path. A wrong `IMAGEKIT_URL_ENDPOINT` therefore cannot orphan files when an admin removes an image.
 - ImageKit cleanup is best-effort: `api/admin-products.js` deletes removed images after a successful save/delete; `/api/delete-image` is a rewrite to `/api/upload-image?action=delete` and handles unsaved uploads.
 - Never rewrite image URLs to Supabase's `/storage/v1/render/image/` endpoint. Image transformation is a paid add-on, and on the free plan it answers `403 FeatureNotEnabled`, so the browser showed `assets/splash-logo.png` instead of the photo. `getTransformedImageUrl()` in `index.html` and `p/admin-productsm.html` keeps Supabase Storage URLs as-is and adds `?tr=w-…,q-…` only for ImageKit files; `handleProductImageError()` retries the untouched URL before the logo. All product images now live on ImageKit (`ik.imagekit.io/lnvt9u16y7`); the old Supabase objects are kept as a backup but no longer served, so image egress from Supabase is zero.
+
+## Discounts, stock and storefront ordering
+
+- A percentage never touches `products.price`. `discount` is the displayed percentage and `old_price` is derived: `old_price = ceil(price / (1 - discount/100))`, so the card shows exactly that percentage. `api/admin-products.js` enforces it on every save (`applyDiscountRules`), the product form mirrors it (`syncOldPriceFromPercent`), and `apply_warehouse_discount` does it for a whole warehouse in one statement.
+- Bulk admin actions live in `api/admin-products.js` behind `?action=bulk_discount|bulk_stock|bulk_clear_discount`. They call a single Supabase RPC instead of PATCHing every row, which keeps request counts low on the free plan. Buttons are in the products tab of `p/admin-controlm.html`.
+- `products.stock_qty` is authoritative when present: `null` means untracked (legacy), `0` means sold out. `lib/checkout.js` rejects a quantity above the tracked stock with `409 INSUFFICIENT_STOCK` and decrements stock right after the order rows are written, not on delivery confirmation. Cancelling an order in the admin panel does not restore stock.
+- Storefront: `.store-toolbar` pins the category chips and the sort bar (`newest`, `discount`, `price_asc`, `price_desc`, available-only). Sorting is client-side over the loaded catalog, so it costs no extra Supabase reads. `isProductOutOfStock()` treats `stock_qty <= 0` as sold out even when the boolean flag is stale.
+- GA4 (`G-72BVNRWMWS`) receives `view_item`, `add_to_cart`, `begin_checkout`, `purchase`, `search`, `select_content` (sort) and `filter_apply` through `trackEvent()`; `p/e.html` sends `purchase` once the order is accepted. The cash-on-delivery estimate is `24-30 ساعة` (`DELIVERY_ESTIMATE` in `index.html`).
 
 ## Search visibility (Google Images)
 
@@ -64,6 +73,8 @@ node verification/test_admin_ui_playwright.mjs
 ## Database
 
 Run `product_images_and_pricing_setup.sql` in the Supabase SQL editor. It adds the image columns, `updated_at`, and a trigger that refreshes `updated_at` on every product update.
+
+Run `discount_and_stock_setup.sql` once too. It adds `products.stock_qty` and the RPCs `apply_warehouse_discount`, `clear_warehouse_discount`, `apply_warehouse_stock`, `decrement_product_stock`. Without it the bulk admin actions answer `400 MIGRATION_REQUIRED` with an Arabic hint.
 
 Required Vercel environment variables: `SUPABASE_URL`, `SUPABASE_KEY`, optional `SUPABASE_SERVICE_ROLE_KEY`, `IMAGEKIT_PRIVATE_KEY`, `IMAGEKIT_URL_ENDPOINT`.
 
