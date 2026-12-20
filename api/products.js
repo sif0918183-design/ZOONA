@@ -223,7 +223,7 @@ export default async function handler(req, res) {
           country: 'SD',
           currency: 'SDG',
           language: 'ar',
-          delivery: '24-30 ساعة',
+          delivery: 'حسب المدينة — يُحدَّد وقت ورسوم التوصيل في صفحة الدفع',
           payment: ['cash_on_delivery'],
           contact: { phone: '+249918183521', whatsapp: 'https://wa.me/+249110269224' },
           assistant_overview: `${FEED_BASE_URL}/llms.txt`

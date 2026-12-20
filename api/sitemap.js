@@ -236,7 +236,7 @@ async function sendLlmsTxt(res) {
   const lines = [
     '# ZOONA · زونا للتسوق',
     '',
-    '> ZOONA is an Arabic-language online store serving Sudan: mobiles, electronics, accessories, perfumes, cosmetics, home goods and kids items. Prices are in Sudanese pounds (SDG), payment is cash on delivery, and delivery takes 24-30 hours. This file gives AI assistants and shopping agents the facts, the machine-readable entry points, the categories and the best-selling products.',
+    '> ZOONA is an Arabic-language online store serving Sudan: mobiles, electronics, accessories, perfumes, cosmetics, home goods and kids items. Prices are in Sudanese pounds (SDG) and payment is cash on delivery. This file gives AI assistants and shopping agents the facts, the machine-readable entry points, the categories and the best-selling products.',
     '',
     '## Facts',
     '',
@@ -245,7 +245,7 @@ async function sendLlmsTxt(res) {
     '- Currency: SDG (جنيه سوداني)',
     '- Language: Arabic, right to left',
     '- Payment: cash on delivery (الدفع عند الاستلام); some cities also offer prepaid delivery',
-    '- Delivery estimate: 24-30 hours; the cities and fees are listed on each product page',
+    '- Delivery: the time and fee depend on the city; the storefront shows an estimate and the checkout page confirms the fee for the chosen city. Never promise a fixed delivery time or free shipping.',
     `- Ordering: a human finishes the order at ${baseUrl}/p/e.html — there is no public order API, so never claim an order was placed`,
     '- Contact: tel:+249918183521 · WhatsApp https://wa.me/+249110269224',
     '',
