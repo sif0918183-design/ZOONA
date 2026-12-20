@@ -63,6 +63,8 @@ node verification/test_admin_ui_playwright.mjs
 
 ## Assistant-prepared orders (signed cart links)
 
+`chatgpt-instructions.md` holds the ready-to-paste instructions for ChatGPT/GPT/Project setups (Arabic + English); keep it in sync with this section.
+
 An AI assistant never creates an order. It prepares a basket and the customer confirms it:
 
 1. `GET /api/cart-link?items=257x1,300x2&src=chatgpt` (rewrite to `/api/orders?action=cart-link`) returns `{ url, token, expires_at, items }`. The token is `base64url(payload).hmacSHA256` with a 7-day expiry and carries the items, so nothing can be swapped afterwards.
