@@ -10,6 +10,7 @@ mkdirSync(join(root, 'lib'), { recursive: true });
 writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
 copyFileSync('api/products.js', join(root, 'api', 'products.js'));
 copyFileSync('lib/allowed-origins.js', join(root, 'lib', 'allowed-origins.js'));
+copyFileSync('lib/product-url.js', join(root, 'lib', 'product-url.js'));
 
 process.env.SUPABASE_URL = 'https://example.supabase.co';
 process.env.SUPABASE_KEY = 'test-key';

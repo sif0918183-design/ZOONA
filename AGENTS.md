@@ -20,6 +20,7 @@ node verification/test_admin_product_images.mjs
 node verification/test_imagekit_lookup.mjs
 node verification/test_seo_pages.mjs
 node verification/test_affiliate_login.mjs
+node verification/test_ai_discovery.mjs
 node verification/test_products_and_prices.mjs
 node verification/test_discount_stock.mjs
 ```
@@ -58,6 +59,15 @@ node verification/test_admin_ui_playwright.mjs
 - The home page opens with a six-slide carousel (`#znAd`) linking to `https://tracka.zoonasd.com`. It is the only Tracka entry point above the catalog: the store owner asked for no extra cards there so products stay above the fold. All sizing derives from `--u` (a container query on `.zn-wrap`), so the banner scales with its width instead of the viewport; keep new metrics in `calc(var(--u) * n)` and give text a `max()` floor so it stays readable on a 320px screen.
 - Slide copy is the product positioning: riders (tracking, trusted drivers, cash or wallet), **drivers are free on in-city rides** (zero commission, no subscription — this replaced the old "10,000 welcome credit"), **limousine rental by day, week or month** (third service, launched with `.c7`), intercity travel, the non-profit promise (the light `.c4` card, which flips `.zn-ad.zn-light` for the brand and dots), and one account for three services. The driver slide is the only place that claims the free-for-drivers offer, so keep it in sync with the app's actual commission policy.
 - Slides are plain `<a>` elements; the carousel script builds one dot per child and handles autoplay, drag and pause-on-hidden, so adding or removing a slide needs no JS change. `.zn-ad` uses a fixed `aspect-ratio` with `overflow:hidden`, so every slide must keep its text inside the padding — check a 320px viewport after copy edits.
+
+## Visibility for AI assistants (llms.txt, feed.json, schema)
+
+- `robots.txt` lists every major AI crawler (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, Google-Extended, Applebot-Extended, CCBot, …) with an explicit `Allow: /`. Only the two admin pages and `/p/e.html` are disallowed; `vercel.json` also sends `X-Robots-Tag: noindex, nofollow` for those three.
+- `/llms.txt` is a rewrite to `/api/sitemap?llms=1`. It is generated from the same Supabase read as the sitemap, cached `s-maxage=3600`, and states the facts assistants quote: currency SDG, cash on delivery, 24-30 hours, the categories with counts, the 24 best sellers, and the warning that there is **no public order API** so an agent must never claim it placed an order. Keep that warning when editing the copy.
+- `/feed.json` is a rewrite to `/api/products?feed=1`: `{ store, generated_at, count, products[] }` with absolute `url`, `price`, `currency`, `availability` (`in_stock` / `out_of_stock`, derived from `is_out_of_stock` **and** `stock_qty`), `sold_count` and a 300-char description. Hidden products are filtered out. Cached `s-maxage=300` and open CORS.
+- Home page structured data: `Organization`+`OnlineStore` (SDG, cash on delivery, area served, Tracka as `sameAs`), `WebSite` with `SearchAction`, and a `FAQPage` with eight questions. The FAQ is also visible as `#inlinePage-faq` (More → الأسئلة الشائعة) and the two copies must stay identical — the test parses both and compares, because Google rejects schema that is not on the page.
+- Product pages (`api/og.js`) report `availability` from `stock_qty` (0 = sold out even when `is_out_of_stock` is false), `inLanguage: ar`, `additionalProperty` for sales count/stock/payment, and spell out «باقي N» and «تم بيع N» in the crawler block.
+- `lib/product-url.js` owns the slug rules shared by `api/sitemap.js` and `api/products.js` (feed). `api/og.js` still has its own copy of `slugify`; if the URL format ever changes, update both or the feed and the product pages will disagree.
 
 ## Search visibility (Google Images)
 

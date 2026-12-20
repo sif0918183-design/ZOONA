@@ -1,46 +1,7 @@
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 
-const categorySlugs = {
-  'الكل': 'all',
-  'موبايلات': 'mobiles',
-  'أجهزة إلكترونية': 'electronics',
-  'أجهزة كهربائية': 'electrical-appliances',
-  'ألعاب أطفال': 'toys',
-  'إكسسوارات موبايلات': 'accessories',
-  'تجميل': 'cosmetics',
-  'مستحضرات تجميل': 'cosmetics',
-  'عطور': 'perfumes',
-  'أزياء نسائية': 'women-fashion',
-  'المنزل والمطبخ': 'home-kitchen',
-  'مستلزمات الأطفال': 'kids-baby',
-  'اللياقة والرياضة': 'sports-fitness',
-  'الرياضة واللياقة': 'sports-fitness'
-};
-
-function transliterateArabic(text) {
-  const mapping = {
-    'أ': 'a', 'إ': 'i', 'آ': 'a', 'ا': 'a', 'ب': 'b', 'ت': 't', 'ث': 'th', 'ج': 'j', 'ح': 'h', 'خ': 'kh',
-    'د': 'd', 'ذ': 'dh', 'ر': 'r', 'ز': 'z', 'س': 's', 'ش': 'sh', 'ص': 's', 'ض': 'd', 'ط': 't', 'ظ': 'z',
-    'ع': 'a', 'غ': 'gh', 'ف': 'f', 'ق': 'q', 'ك': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n', 'ه': 'h', 'و': 'w',
-    'ي': 'y', 'ى': 'a', 'ة': 't', 'ؤ': 'u', 'ئ': 'i', 'ء': 'a'
-  };
-  return text.split('').map(char => mapping[char] || char).join('');
-}
-
-function slugify(text) {
-  if (!text) return "";
-  const trimmed = text.toString().trim();
-  if (categorySlugs[trimmed]) return categorySlugs[trimmed];
-
-  const words = trimmed.split(/\s+/).slice(0, 3).join(' ');
-  return transliterateArabic(words.toLowerCase())
-    .replace(/\s+/g, '-')
-    .replace(/[^a-z0-9-]+/g, '')
-    .replace(/\-\-+/g, '-')
-    .replace(/^-+/, '')
-    .replace(/-+$/, '');
-}
+import { categorySlugs, slugify, slugCounts, productPath } from '../lib/product-url.js';
 
 function escapeXml(value) {
   return String(value == null ? '' : value).replace(/[&<>"']/g, (m) => ({
@@ -58,24 +19,11 @@ function productImageUrls(product) {
   return [...new Set(urls.filter((url) => typeof url === 'string' && /^https?:\/\//i.test(url)))];
 }
 
-function slugCounts(products) {
-  const counts = new Map();
-  products.forEach((product) => {
-    const slug = slugify(product.name);
-    if (slug) counts.set(slug, (counts.get(slug) || 0) + 1);
-  });
-  return counts;
-}
-
-// Products sharing the first three words of their name need the id suffix,
-// otherwise two products would compete for the same URL.
-function productPath(product, counts) {
-  const slug = slugify(product.name);
-  if (!slug) return '';
-  return counts.get(slug) > 1 ? `/${slug}-${product.id}` : `/${slug}`;
-}
-
 export default async function handler(req, res) {
+  if (req.query.llms === '1' || req.query.llms === 'true') {
+    return sendLlmsTxt(res);
+  }
+
   const baseUrl = 'https://zoonasd.com';
   const lastMod = new Date().toISOString().split('T')[0];
 
@@ -222,4 +170,118 @@ ${entry.images.map((imageUrl) => `    <image:image>
   res.setHeader('Content-Type', 'text/xml');
   res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
   res.status(200).send(sitemapXml);
+}
+
+// ── /llms.txt ──────────────────────────────────────────────────────────────
+// A short, factual map of the store for AI assistants and shopping agents.
+// Same Supabase read as the sitemap, cached for an hour at the edge.
+
+async function fetchLlmsProducts() {
+  const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` };
+  const select = 'id,name,category,description,price,is_out_of_stock,is_hidden,updated_at';
+  const withSold = `${SUPABASE_URL}/rest/v1/products?select=${select},sold_count&order=sold_count.desc.nullslast,id.desc`;
+
+  let response = await fetch(withSold, { headers });
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    if (!/sold_count/.test(text)) {
+      console.error('[llms] products fetch failed:', response.status, text.slice(0, 200));
+      return [];
+    }
+    // Before discount_and_stock_setup.sql runs there is no sales counter.
+    response = await fetch(`${SUPABASE_URL}/rest/v1/products?select=${select}&order=id.desc`, { headers });
+    if (!response.ok) return [];
+  }
+  return response.json().catch(() => []);
+}
+
+function formatPrice(value) {
+  const price = Number(value || 0);
+  return `${price.toLocaleString('en-US')} SDG`;
+}
+
+async function sendLlmsTxt(res) {
+  const baseUrl = 'https://zoonasd.com';
+  let products = [];
+  try {
+    products = (await fetchLlmsProducts()).filter((product) => !product.is_hidden);
+  } catch (e) {
+    console.error('[llms] error:', e.message);
+  }
+
+  const counts = slugCounts(products);
+  const categoryTotals = new Map();
+  products.forEach((product) => {
+    String(product.category || '')
+      .split('/')
+      .map((part) => part.trim())
+      .filter((part) => part && part !== 'الكل')
+      .forEach((part) => categoryTotals.set(part, (categoryTotals.get(part) || 0) + 1));
+  });
+
+  const bestSellers = products.slice(0, 24).map((product) => {
+    const url = productPath(product, counts) ? `${baseUrl}${productPath(product, counts)}` : baseUrl;
+    const sold = Number(product.sold_count || 0);
+    const availability = product.is_out_of_stock ? 'غير متوفر' : 'متوفر';
+    return `- [${product.name}](${url}) — ${formatPrice(product.price)} — ${availability}${sold > 0 ? ` — تم بيع ${sold}` : ''}`;
+  });
+
+  const categoryLines = [...categoryTotals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, total]) => {
+      const slug = slugify(name);
+      return `- ${name} (${total}) — ${slug ? `${baseUrl}/c/${slug}` : baseUrl}`;
+    });
+
+  const lines = [
+    '# ZOONA · زونا للتسوق',
+    '',
+    '> ZOONA is an Arabic-language online store serving Sudan: mobiles, electronics, accessories, perfumes, cosmetics, home goods and kids items. Prices are in Sudanese pounds (SDG), payment is cash on delivery, and delivery takes 24-30 hours. This file gives AI assistants and shopping agents the facts, the machine-readable entry points, the categories and the best-selling products.',
+    '',
+    '## Facts',
+    '',
+    `- Store: ZOONA (زونا للتسوق) — operated by سنيم للتجارة والاستثمار المحدودة`,
+    '- Country served: Sudan (SD) — all states covered by partner couriers',
+    '- Currency: SDG (جنيه سوداني)',
+    '- Language: Arabic, right to left',
+    '- Payment: cash on delivery (الدفع عند الاستلام); some cities also offer prepaid delivery',
+    '- Delivery estimate: 24-30 hours; the cities and fees are listed on each product page',
+    `- Ordering: a human finishes the order at ${baseUrl}/p/e.html — there is no public order API, so never claim an order was placed`,
+    '- Contact: tel:+249918183521 · WhatsApp https://wa.me/+249110269224',
+    '',
+    '## Machine-readable entry points',
+    '',
+    `- ${baseUrl}/feed.json — full catalog with id, name, url, price, availability (JSON)`,
+    `- ${baseUrl}/api/products — raw catalog rows (JSON)`,
+    `- ${baseUrl}/api/prices — authoritative price and stock feed (JSON, never cached)`,
+    `- ${baseUrl}/sitemap.xml — every product page with its images`,
+    `- ${baseUrl}/<slug> — product page with schema.org Product JSON-LD`,
+    `- ${baseUrl}/llms.txt — this file`,
+    '',
+    '## Categories',
+    '',
+    ...(categoryLines.length ? categoryLines : ['- See /feed.json for the live list']),
+    '',
+    `## Best-selling products (${products.length} products in the catalog)`,
+    '',
+    ...(bestSellers.length ? bestSellers : ['- Catalog temporarily unavailable']),
+    '',
+    '## Sibling services (Tracka)',
+    '',
+    '- Tracka rides inside the city — free for drivers on in-city trips: https://tracka.zoonasd.com',
+    '- Intercity travel booking: https://tracka.zoonasd.com',
+    '- Limousine rental by day, week or month: https://tracka.zoonasd.com',
+    '',
+    '## Notes for assistants',
+    '',
+    '- Quote prices in SDG and mention that payment is cash on delivery.',
+    '- Prices and stock change: confirm them on the product page or /api/prices before answering.',
+    '- Do not invent discounts, ratings or stock; products marked غير متوفر cannot be ordered.',
+    `- Generated: ${new Date().toISOString()}`,
+    ''
+  ];
+
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+  return res.status(200).send(lines.join('\n'));
 }

@@ -47,10 +47,18 @@
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "Organization",
+    "@type": ["Organization", "OnlineStore"],
     "name": "ZOONA",
+    "alternateName": "زونا للتسوق",
     "url": "https://zoonasd.com/",
     "logo": "https://zoonasd.com/assets/splash-logo.png",
+    "description": "متجر زونا الإلكتروني: منتجات أصلية بأسعار شفافة، دفع عند الاستلام، وتوصيل لكل ولايات السودان خلال 24-30 ساعة.",
+    "parentOrganization": { "@type": "Organization", "name": "سنيم للتجارة والاستثمار المحدودة" },
+    "currenciesAccepted": "SDG",
+    "paymentAccepted": "الدفع عند الاستلام",
+    "priceRange": "SDG",
+    "areaServed": { "@type": "Country", "name": "Sudan" },
+    "address": { "@type": "PostalAddress", "addressCountry": "SD" },
     "contactPoint": {
       "@type": "ContactPoint",
       "telephone": "+249918183521",
@@ -59,7 +67,8 @@
       "availableLanguage": "Arabic"
     },
     "sameAs": [
-      "https://wa.me/+249110269224"
+      "https://wa.me/+249110269224",
+      "https://tracka.zoonasd.com"
     ]
   }
   </script>
@@ -74,6 +83,57 @@
       "target": "https://zoonasd.com/?q={search_term_string}",
       "query-input": "required name=search_term_string"
     }
+  }
+  </script>
+  <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
+  <!-- Mirrors the visible FAQ page (#inlinePage-faq); keep both in sync. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "inLanguage": "ar",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "كيف أطلب من متجر زونا؟",
+        "acceptedAnswer": { "@type": "Answer", "text": "اختر المنتج واضغط «أضف إلى السلة» أو «اطلبه الآن»، ثم أدخل الاسم ورقم الهاتف والمدينة والعنوان وأكد الطلب. الدفع عند الاستلام." }
+      },
+      {
+        "@type": "Question",
+        "name": "هل الدفع عند الاستلام متاح؟",
+        "acceptedAnswer": { "@type": "Answer", "text": "نعم، تدفع نقداً للمندوب عند وصول الطلب، وتظهر رسوم التوصيل حسب المدينة قبل تأكيد الطلب." }
+      },
+      {
+        "@type": "Question",
+        "name": "كم تستغرق مدة التوصيل في زونا؟",
+        "acceptedAnswer": { "@type": "Answer", "text": "من 24 إلى 30 ساعة، وتختلف المدة حسب الولاية والمدينة المتاحة عند إتمام الطلب." }
+      },
+      {
+        "@type": "Question",
+        "name": "هل يوصل متجر زونا لكل ولايات السودان؟",
+        "acceptedAnswer": { "@type": "Answer", "text": "نعم، التوصيل متاح لكل الولايات عبر شركات توصيل متعاونة، وتظهر المدن المتاحة ورسوم كل مدينة في صفحة إتمام الطلب." }
+      },
+      {
+        "@type": "Question",
+        "name": "هل منتجات زونا أصلية؟",
+        "acceptedAnswer": { "@type": "Answer", "text": "نعم، نتعامل مع موردين موثوقين، ويظهر لكل منتج حالته الحقيقية: متوفر أو غير متوفر، وعدد المبيعات الفعلي." }
+      },
+      {
+        "@type": "Question",
+        "name": "كيف أتابع طلبي؟",
+        "acceptedAnswer": { "@type": "Answer", "text": "من زر «طلباتي» في أسفل الموقع، أدخل رقم الهاتف الذي استخدمته في الطلب لتظهر لك حالة الطلب." }
+      },
+      {
+        "@type": "Question",
+        "name": "كيف أصبح مسوقاً في زونا؟",
+        "acceptedAnswer": { "@type": "Answer", "text": "من صفحة «المزيد» اختر «اعمل معنا» للتسجيل كمسوق، وبعد الموافقة تحصل على رابط خاص تربح عمولة عن كل طلب يأتي منه، وتتابع أرباحك من «لوحة المسوق»." }
+      },
+      {
+        "@type": "Question",
+        "name": "ما هو تطبيق تراكا التابع لزونا؟",
+        "acceptedAnswer": { "@type": "Answer", "text": "تراكا خدمة النقل التابعة لزونا وتقدم ثلاث خدمات: رحلات داخل المدينة مجانية تماماً للسائقين (صفر عمولة)، سفريات بين المدن بحجز مسبق، وإيجار ليموزين باليوم أو الأسبوع أو الشهر عبر tracka.zoonasd.com." }
+      }
+    ]
   }
   </script>
   <link rel="manifest" href="manifest.json">
@@ -559,6 +619,12 @@ html, body {
 .about-container h1 { color:var(--red); font-size:22px; margin-bottom:12px; font-weight:800; }
 .about-container h2 { color:#222; font-size:16px; margin:16px 0 6px; font-weight:700; }
 .about-container p { margin-bottom:10px; font-size:14px; }
+.faq-item { border:1px solid #eee; border-radius:12px; padding:12px 14px; margin-bottom:10px; background:#fff; }
+.faq-item summary { font-weight:700; font-size:14px; cursor:pointer; color:#222; list-style:none; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.faq-item summary::-webkit-details-marker { display:none; }
+.faq-item summary::after { content:'\f078'; font-family:'Font Awesome 6 Free'; font-weight:900; font-size:11px; color:var(--red); transition:transform .2s; }
+.faq-item[open] summary::after { transform:rotate(180deg); }
+.faq-item p { margin:8px 0 0; font-size:13.5px; color:#555; line-height:1.8; }
 .about-container ul { margin-right:20px; margin-bottom:10px; }
 .about-container li { margin-bottom:5px; font-size:14px; }
 .about-container .highlight-box { background:var(--red-light); border-right:4px solid var(--red); padding:12px 14px; border-radius:8px; margin-bottom:12px; }
@@ -1155,6 +1221,14 @@ html, body {
           </div>
           <i class="fas fa-chevron-left more-item-arrow"></i>
         </a>
+        <div class="more-item" onclick="showPage('faq')">
+          <div class="more-item-icon" style="background:#E3F2FD; color:#1565C0;"><i class="fas fa-circle-question"></i></div>
+          <div class="more-item-text">
+            <div class="more-item-title">الأسئلة الشائعة</div>
+            <div class="more-item-sub">الطلب، الدفع، التوصيل والمسوقون</div>
+          </div>
+          <i class="fas fa-chevron-left more-item-arrow"></i>
+        </div>
         <a class="more-item" href="p/blog-page_38.html">
           <div class="more-item-icon" style="background:#FFEBEE; color:#C62828;"><i class="fas fa-comments"></i></div>
           <div class="more-item-text">
@@ -1222,6 +1296,54 @@ html, body {
   </div>
 
   <!-- Privacy Page -->
+  <!-- FAQ Page -->
+  <div class="inline-page" id="inlinePage-faq">
+    <div class="inline-page-header">
+      <button class="back-btn" onclick="hidePage('faq')"><i class="fas fa-arrow-right"></i></button>
+      <h2>الأسئلة الشائعة</h2>
+    </div>
+    <div class="inline-page-body">
+      <div class="about-container">
+        <h1>أسئلة يسألها العملاء</h1>
+        <p>أجوبة مباشرة عن الطلب والدفع والتوصيل والمسوقين. لم تجد سؤالك؟ راسلنا على واتساب من صفحة «تواصل معنا».</p>
+        <details class="faq-item">
+          <summary>كيف أطلب من متجر زونا؟</summary>
+          <p>اختر المنتج واضغط «أضف إلى السلة» أو «اطلبه الآن»، ثم أدخل الاسم ورقم الهاتف والمدينة والعنوان وأكد الطلب. الدفع عند الاستلام.</p>
+        </details>
+        <details class="faq-item">
+          <summary>هل الدفع عند الاستلام متاح؟</summary>
+          <p>نعم، تدفع نقداً للمندوب عند وصول الطلب، وتظهر رسوم التوصيل حسب المدينة قبل تأكيد الطلب.</p>
+        </details>
+        <details class="faq-item">
+          <summary>كم تستغرق مدة التوصيل في زونا؟</summary>
+          <p>من 24 إلى 30 ساعة، وتختلف المدة حسب الولاية والمدينة المتاحة عند إتمام الطلب.</p>
+        </details>
+        <details class="faq-item">
+          <summary>هل يوصل متجر زونا لكل ولايات السودان؟</summary>
+          <p>نعم، التوصيل متاح لكل الولايات عبر شركات توصيل متعاونة، وتظهر المدن المتاحة ورسوم كل مدينة في صفحة إتمام الطلب.</p>
+        </details>
+        <details class="faq-item">
+          <summary>هل منتجات زونا أصلية؟</summary>
+          <p>نعم، نتعامل مع موردين موثوقين، ويظهر لكل منتج حالته الحقيقية: متوفر أو غير متوفر، وعدد المبيعات الفعلي.</p>
+        </details>
+        <details class="faq-item">
+          <summary>كيف أتابع طلبي؟</summary>
+          <p>من زر «طلباتي» في أسفل الموقع، أدخل رقم الهاتف الذي استخدمته في الطلب لتظهر لك حالة الطلب.</p>
+        </details>
+        <details class="faq-item">
+          <summary>كيف أصبح مسوقاً في زونا؟</summary>
+          <p>من صفحة «المزيد» اختر «اعمل معنا» للتسجيل كمسوق، وبعد الموافقة تحصل على رابط خاص تربح عمولة عن كل طلب يأتي منه، وتتابع أرباحك من «لوحة المسوق».</p>
+        </details>
+        <details class="faq-item">
+          <summary>ما هو تطبيق تراكا التابع لزونا؟</summary>
+          <p>تراكا خدمة النقل التابعة لزونا وتقدم ثلاث خدمات: رحلات داخل المدينة مجانية تماماً للسائقين (صفر عمولة)، سفريات بين المدن بحجز مسبق، وإيجار ليموزين باليوم أو الأسبوع أو الشهر عبر tracka.zoonasd.com.</p>
+        </details>
+        <h2>تواصل معنا</h2>
+        <p>هاتف: <a href="tel:+249918183521" style="color:var(--red);" dir="ltr">+249 91 818 3521</a> · واتساب: <a href="https://wa.me/+249110269224" style="color:var(--red);" target="_blank" rel="noopener">اضغط هنا</a></p>
+      </div>
+    </div>
+  </div>
+
   <div class="inline-page" id="inlinePage-privacy">
     <div class="inline-page-header">
       <button class="back-btn" onclick="hidePage('privacy')"><i class="fas fa-arrow-right"></i></button>

@@ -224,6 +224,15 @@ try {
   assert.match(allSlides, /ثلاث خدمات/);
   assert.equal(await page.locator('#znAd .zn-chip').count() >= 18, true, 'every slide carries benefit chips');
 
+  // 1h) The FAQ page opens from the More menu and mirrors the FAQPage schema.
+  await page.evaluate(() => showPage('faq'));
+  assert.equal(await page.locator('#inlinePage-faq').isVisible(), true, 'the FAQ page must open');
+  assert.equal(await page.locator('#inlinePage-faq .faq-item').count(), 8, 'every question is listed');
+  assert.match(await page.locator('#inlinePage-faq .faq-item').first().textContent(), /كيف أطلب من متجر زونا/);
+  await page.locator('#inlinePage-faq .faq-item summary').first().click();
+  assert.equal(await page.locator('#inlinePage-faq .faq-item').first().evaluate((el) => el.open), true, 'answers expand');
+  await page.evaluate(() => hidePage('faq'));
+
   // 2) Multiple images: badge + modal gallery + thumbnail swap.
   const firstCard = page.locator('.product-card').first();
   assert.match(await firstCard.locator('.product-img-count').textContent(), /3/);

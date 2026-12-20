@@ -3,10 +3,44 @@
  * يقوم بجلب المنتجات من Supabase وإخفاء المفاتيح عن المتصفح.
  */
 
+import { slugCounts, productPath } from '../lib/product-url.js';
+
 // التحقق من النطاق المسموح
 // The stock column ships with discount_and_stock_setup.sql. Until that runs on
 // the project, the feed must keep serving prices instead of failing outright.
 let stockColumnSupported = null;
+
+const FEED_BASE_URL = 'https://zoonasd.com';
+const FEED_FIELDS = 'id,name,category,description,price,old_price,discount,is_out_of_stock,image,additional_images,updated_at';
+
+// A compact, agent-friendly view of one catalog row: absolute URL, price in SDG,
+// plain availability string and a short description.
+function toFeedProduct(product, counts) {
+  const route = productPath(product, counts);
+  const sold = Number(product.sold_count || 0);
+  const stock = product.stock_qty === null || product.stock_qty === undefined ? null : Number(product.stock_qty);
+  const available = !product.is_out_of_stock && (stock === null || stock > 0);
+
+  return {
+    id: product.id,
+    name: product.name,
+    url: route ? `${FEED_BASE_URL}${route}` : FEED_BASE_URL,
+    price: Number(product.price || 0),
+    old_price: product.old_price ? Number(product.old_price) : null,
+    discount_percent: product.discount ? Number(product.discount) : null,
+    currency: 'SDG',
+    availability: available ? 'in_stock' : 'out_of_stock',
+    stock_qty: stock,
+    sold_count: sold,
+    category: product.category || null,
+    description: product.description ? String(product.description).replace(/\s+/g, ' ').slice(0, 300) : null,
+    image: product.image || null,
+    images: Array.isArray(product.additional_images)
+      ? product.additional_images.map((item) => (typeof item === 'string' ? item : item && item.url)).filter(Boolean)
+      : [],
+    updated_at: product.updated_at || null
+  };
+}
 
 export default async function handler(req, res) {
   // 1. التحقق من النطاق
@@ -52,6 +86,7 @@ export default async function handler(req, res) {
   }
 
   const pricesMode = req.query.prices === '1' || req.query.prices === 'true';
+  const feedMode = req.query.feed === '1' || req.query.feed === 'true';
 
   // 2. جلب متغيرات البيئة
   const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -117,7 +152,9 @@ export default async function handler(req, res) {
     const includeStock = stockColumnSupported !== false;
     const selectFields = pricesMode
       ? `id,price,old_price,discount,is_out_of_stock${includeStock ? ',stock_qty' : ''},updated_at`
-      : '*';
+      : feedMode
+        ? `${FEED_FIELDS}${includeStock ? ',stock_qty,sold_count' : ''}`
+        : '*';
     let fetchUrl = '';
 
     // 4. بناء الرابط بناءً على وجود معرف المنتج (ID) أو قائمة معرفات
@@ -145,12 +182,12 @@ export default async function handler(req, res) {
     let response = await fetch(fetchUrl, { method: 'GET', headers: dbHeaders });
     if (!response.ok && includeStock) {
       const errorText = await response.text();
-      if (!/stock_qty/.test(errorText)) {
+      if (!/stock_qty|sold_count/.test(errorText)) {
         throw new Error(`Supabase API error: ${response.status} - ${errorText}`);
       }
-      console.warn('[Products] products.stock_qty is missing; run discount_and_stock_setup.sql. Serving prices without stock.');
+      console.warn('[Products] products.stock_qty/sold_count are missing; run discount_and_stock_setup.sql. Serving without them.');
       stockColumnSupported = false;
-      response = await fetch(fetchUrl.replace(',stock_qty', ''), { method: 'GET', headers: dbHeaders });
+      response = await fetch(fetchUrl.replace(',stock_qty,sold_count', '').replace(',stock_qty', ''), { method: 'GET', headers: dbHeaders });
     }
 
     if (!response.ok) {
@@ -167,12 +204,36 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
+    } else if (feedMode) {
+      res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=1800');
     } else {
       res.setHeader('Vary', 'Origin');
       res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
     }
 
     // 7. إرجاع النتيجة
+    if (feedMode) {
+      // Hidden products stay out of the public feed, same as the sitemap.
+      const rows = (Array.isArray(data) ? data : [data]).filter((row) => !row.is_hidden);
+      const counts = slugCounts(rows);
+      return res.status(200).json({
+        store: {
+          name: 'ZOONA',
+          url: `${FEED_BASE_URL}/`,
+          country: 'SD',
+          currency: 'SDG',
+          language: 'ar',
+          delivery: '24-30 ساعة',
+          payment: ['cash_on_delivery'],
+          contact: { phone: '+249918183521', whatsapp: 'https://wa.me/+249110269224' },
+          assistant_overview: `${FEED_BASE_URL}/llms.txt`
+        },
+        generated_at: new Date().toISOString(),
+        count: rows.length,
+        products: rows.map((row) => toFeedProduct(row, counts))
+      });
+    }
+
     // إذا كان الطلب بـ ID، نعيد الكائن الأول من المصفوفة (أو null إذا لم يوجد)
     if (id) {
       return res.status(200).json(data.length > 0 ? data[0] : null);

@@ -80,6 +80,18 @@ function resolveProduct(products, slug) {
   return exact[0] || null;
 }
 
+function stockOf(product) {
+  const raw = product.stock_qty;
+  if (raw === null || raw === undefined || raw === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+function isAvailable(product) {
+  const stock = stockOf(product);
+  return !product.is_out_of_stock && (stock === null || stock > 0);
+}
+
 function renderProductBlock(product, images, canonicalSlug) {
   const price = Number(product.price || 0).toLocaleString('en-US');
   const gallery = images.slice(0, 4).map((src, index) => `<img src="${escapeHtml(src)}" alt="${escapeHtml(product.name)}${index > 0 ? ` - صورة ${index + 1}` : ''}" width="600" height="600" loading="eager" decoding="async" style="width:100%;max-width:320px;height:auto;border-radius:14px;border:1px solid #eee;object-fit:cover;">`).join('');
@@ -89,7 +101,7 @@ function renderProductBlock(product, images, canonicalSlug) {
   <h1 style="font-size:22px;line-height:1.5;margin:0 0 12px;">${escapeHtml(product.name)}</h1>
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">${gallery}</div>
   <p style="font-size:20px;font-weight:700;color:#D32F2F;margin:0 0 8px;">${escapeHtml(price)} ج.س</p>
-  <p style="font-size:14px;margin:0 0 12px;color:#555;">${product.is_out_of_stock ? 'غير متوفر حاليًا' : 'متوفر — دفع عند الاستلام وتوصيل لكل الولايات'}</p>
+  <p style="font-size:14px;margin:0 0 12px;color:#555;">${isAvailable(product) ? `متوفر${stockOf(product) !== null ? ` — باقي ${stockOf(product)}` : ''}${Number(product.sold_count || 0) > 0 ? ` — تم بيع ${Number(product.sold_count)}` : ''} — دفع عند الاستلام وتوصيل لكل الولايات` : 'غير متوفر حاليًا'}</p>
   <p style="font-size:15px;line-height:1.8;margin:0 0 18px;">${escapeHtml(summary)}</p>
   <a href="/${escapeHtml(canonicalSlug)}" style="display:inline-block;background:#D32F2F;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:700;">اطلب الآن من متجر زونا</a>
 </main>
@@ -122,13 +134,20 @@ async function getProducts() {
     return productsCache;
   }
   try {
-    const fetchUrl = `${url}/rest/v1/products?select=id,name,category,image,additional_images,description,price,is_out_of_stock,is_hidden&order=id.desc`;
-    const res = await fetch(fetchUrl, {
-      headers: {
-        'apikey': key,
-        'Authorization': `Bearer ${key}`
+    const baseSelect = 'id,name,category,image,additional_images,description,price,is_out_of_stock,is_hidden';
+    const headers = { 'apikey': key, 'Authorization': `Bearer ${key}` };
+    let res = await fetch(`${url}/rest/v1/products?select=${baseSelect},stock_qty,sold_count&order=id.desc`, { headers });
+
+    // discount_and_stock_setup.sql may not have run yet; the pages must still render.
+    if (!res.ok) {
+      const errorText = await res.text().catch(() => '');
+      if (!/stock_qty|sold_count/.test(errorText)) {
+        console.error('Error fetching products for OG:', res.status, errorText.slice(0, 200));
+        return productsCache || [];
       }
-    });
+      res = await fetch(`${url}/rest/v1/products?select=${baseSelect}&order=id.desc`, { headers });
+    }
+
     if (res.ok) {
       productsCache = await res.json();
       cacheTime = Date.now();
@@ -194,16 +213,32 @@ export default async function handler(req, res) {
           "sku": `ZOONA-${product.id}`,
           "category": product.category || undefined,
           "brand": { "@type": "Brand", "name": "ZOONA" },
+          "inLanguage": "ar",
           "offers": {
             "@type": "Offer",
             "url": url,
             "priceCurrency": "SDG",
             "price": Number(product.price || 0),
             "itemCondition": "https://schema.org/NewCondition",
-            "availability": product.is_out_of_stock ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
+            "availability": isAvailable(product) ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
             "seller": { "@type": "Organization", "name": "ZOONA" }
           }
         };
+        if (product.discount || product.old_price) {
+          jsonLd.offers.priceSpecification = {
+            "@type": "UnitPriceSpecification",
+            "price": Number(product.price || 0),
+            "priceCurrency": "SDG",
+            "referenceQuantity": { "@type": "QuantitativeValue", "value": 1, "unitCode": "C62" }
+          };
+        }
+        const sold = Number(product.sold_count || 0);
+        const stock = stockOf(product);
+        const facts = [];
+        if (sold > 0) facts.push({ "@type": "PropertyValue", "name": "عدد المبيعات", "value": sold });
+        if (stock !== null) facts.push({ "@type": "PropertyValue", "name": "المخزون المتاح", "value": stock });
+        facts.push({ "@type": "PropertyValue", "name": "الدفع", "value": "الدفع عند الاستلام" });
+        jsonLd.additionalProperty = facts;
         breadcrumbLd = {
           "@context": "https://schema.org",
           "@type": "BreadcrumbList",

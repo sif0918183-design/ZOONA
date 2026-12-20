@@ -1,6 +1,14 @@
 {
   "rewrites": [
     {
+      "source": "/llms.txt",
+      "destination": "/api/sitemap?llms=1"
+    },
+    {
+      "source": "/feed.json",
+      "destination": "/api/products?feed=1"
+    },
+    {
       "source": "/api/prices",
       "destination": "/api/products?prices=1"
     },
@@ -76,6 +84,55 @@
         {
           "key": "Vary",
           "value": "Origin"
+        }
+      ]
+    },
+    {
+      "source": "/llms.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        }
+      ]
+    },
+    {
+      "source": "/feed.json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json; charset=utf-8"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    },
+    {
+      "source": "/p/admin-productsm.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/p/admin-controlm.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/p/e.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
         }
       ]
     }
