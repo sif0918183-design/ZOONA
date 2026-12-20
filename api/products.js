@@ -11,7 +11,7 @@ import { slugCounts, productPath } from '../lib/product-url.js';
 let stockColumnSupported = null;
 
 const FEED_BASE_URL = 'https://zoonasd.com';
-const FEED_FIELDS = 'id,name,category,description,price,old_price,discount,is_out_of_stock,image,additional_images,updated_at';
+const FEED_FIELDS = 'id,name,category,description,price,old_price,discount,is_out_of_stock,is_hidden,image,additional_images,updated_at';
 
 // A compact, agent-friendly view of one catalog row: absolute URL, price in SDG,
 // plain availability string and a short description.

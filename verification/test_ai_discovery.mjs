@@ -148,6 +148,8 @@ assert.equal(feed.store.assistant_overview, 'https://zoonasd.com/llms.txt');
 assert.equal(feed.count, 3, 'hidden products stay out of the feed');
 assert.match(feed.generated_at, /^\d{4}-\d{2}-\d{2}T/);
 
+assert.match(lastProductsUrl, /is_hidden/, 'the feed must select is_hidden to filter hidden rows');
+
 const first = feed.products.find((p) => p.id === 21);
 assert.equal(first.url, 'https://zoonasd.com/saat-smart-bshryht-21');
 assert.equal(first.price, 245000);
