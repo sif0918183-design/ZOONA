@@ -118,6 +118,12 @@ try {
   await page.locator('#fStock').fill('4');
   await page.locator('#fSold').fill('11');
 
+  // The kids category exists in the storefront nav, so the form must offer it too.
+  assert.equal(await page.locator('#fCategory option[value="مستلزمات الأطفال"]').count(), 1, 'kids category is in the primary list');
+  assert.equal(await page.locator('#fCategory2 option[value="مستلزمات الأطفال"]').count(), 1, 'kids category is in the secondary list');
+  await page.locator('#fCategory').selectOption('مستلزمات الأطفال');
+  assert.equal(await page.locator('#fCategory').inputValue(), 'مستلزمات الأطفال');
+
   // Save and verify the payload carries the primary image and the remaining extra.
   await page.locator('#formSubmitBtn').click();
   await page.waitForSelector('#formModal', { state: 'hidden', timeout: 15000 });
@@ -132,6 +138,7 @@ try {
   assert.equal(patchedBody.stock_qty, 4);
   assert.equal(patchedBody.sold_count, 11);
   assert.equal(patchedBody.is_out_of_stock, false);
+  assert.equal(patchedBody.category, 'مستلزمات الأطفال', 'the kids category is saved as-is');
 
   // Warehouse-wide discount from the control panel.
   await page.close();
