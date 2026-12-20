@@ -167,6 +167,11 @@ const flagged = feed.products.find((p) => p.id === 24);
 assert.equal(flagged.availability, 'out_of_stock', 'is_out_of_stock alone marks a product unavailable');
 assert.equal(feed.products.some((p) => p.id === 23), false, 'hidden products must not leak to agents');
 
+// Agents often probe with HEAD before downloading the catalog.
+const headRes = makeRes();
+await productsHandler({ method: 'HEAD', query: { feed: '1' }, headers: {} }, headRes);
+assert.equal(headRes.statusCode, 200, 'HEAD must not be rejected');
+
 // ── 4. Home page structured data ──
 const indexHtml = readFileSync('index.html', 'utf8');
 const ldBlocks = [...indexHtml.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));

@@ -79,9 +79,9 @@ export default async function handler(req, res) {
     return res.status(403).json({ error: 'Access denied. Invalid origin.' });
   }
 
-  // 2. التحقق من طريقة الطلب (GET فقط)
-  if (req.method !== 'GET') {
-    res.setHeader('Allow', ['GET']);
+  // 2. التحقق من طريقة الطلب (GET فقط، مع HEAD لبعض برامج الزحف والوكلاء)
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', ['GET', 'HEAD']);
     return res.status(405).json({ error: `Method ${req.method} Not Allowed` });
   }
 
