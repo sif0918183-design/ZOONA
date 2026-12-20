@@ -65,15 +65,28 @@ try {
     args: ['--no-sandbox', '--disable-dev-shm-usage']
   });
 
-  async function newCheckoutPage({ price, isOutOfStock = false, checkoutResponses = [] }) {
+  async function newCheckoutPage({
+    price,
+    isOutOfStock = false,
+    checkoutResponses = [],
+    path = '/p/e.html',
+    initialCart = [{ id: 1, name: 'منتج تجريبي', price: 100, quantity: 1, image: 'https://ik.imagekit.io/zoona/1.jpg' }],
+    cartLinkResponse = { valid: true, items: [{ id: 1, quantity: 3 }], source: 'claude' }
+  }) {
     const page = await browser.newPage({ viewport: { width: 420, height: 1000 } });
     let checkoutCall = 0;
+    const checkoutBodies = [];
     await page.route('**/*', async (route) => {
       const url = route.request().url();
       if (url.startsWith(`${BASE}/api/products`)) {
-        return route.fulfill(jsonResponse([product(price, isOutOfStock)]));
+        const ids = (new URL(url).searchParams.get('ids') || '1').split(',').map(Number).filter(Boolean);
+        return route.fulfill(jsonResponse(ids.map((id) => ({ ...product(price, isOutOfStock), id }))));
+      }
+      if (url.startsWith(`${BASE}/api/cart-link`)) {
+        return route.fulfill(jsonResponse(cartLinkResponse));
       }
       if (url.startsWith(`${BASE}/api/checkout`)) {
+        checkoutBodies.push(JSON.parse(route.request().postData() || '{}'));
         const response = checkoutResponses[Math.min(checkoutCall, checkoutResponses.length - 1)];
         checkoutCall += 1;
         return route.fulfill(jsonResponse(response.body, response.status));
@@ -94,9 +107,10 @@ try {
       localStorage.clear();
       localStorage.setItem('cartItems', JSON.stringify(items));
       localStorage.setItem('userInfo', JSON.stringify({}));
-    }, [{ id: 1, name: 'منتج تجريبي', price: 100, quantity: 1, image: 'https://ik.imagekit.io/zoona/1.jpg' }]);
+    }, initialCart);
 
-    await page.goto(`${BASE}/p/e.html`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
+    page.checkoutBodies = checkoutBodies;
     return page;
   }
 
@@ -163,6 +177,65 @@ try {
   await page.waitForFunction(() => document.getElementById('successMsg').textContent.includes('تم إرسال طلبك بنجاح'), { timeout: 15000 });
   const retryData = JSON.parse(await page.locator('#downloadPDF').getAttribute('data-order'));
   assert.equal(retryData.total, 220);
+  await page.close();
+
+  // 5) A plain assistant link fills the basket and is tagged as ChatGPT.
+  page = await newCheckoutPage({
+    price: 150,
+    path: '/p/e.html?items=1x2&src=chatgpt',
+    initialCart: [],
+    checkoutResponses: [{ status: 200, body: successQuote(320) }]
+  });
+  await page.waitForSelector('#assistantBanner', { state: 'visible', timeout: 15000 });
+  assert.match(await page.locator('#assistantBannerText').textContent(), /ChatGPT/);
+  const prefilled = await page.evaluate(() => JSON.parse(localStorage.getItem('cartItems')));
+  assert.equal(prefilled.length, 1);
+  assert.equal(prefilled[0].id, 1);
+  assert.equal(prefilled[0].quantity, 2);
+  assert.equal(await page.evaluate(() => window.location.search), '?src=chatgpt', 'items is stripped, src stays for attribution');
+  await fillForm(page);
+  await page.locator('#submitBtn').click();
+  await page.waitForFunction(() => document.getElementById('successMsg').textContent.includes('تم إرسال طلبك بنجاح'), { timeout: 15000 });
+  assert.equal(page.checkoutBodies.at(-1).source, 'chatgpt', 'the order carries the assistant tag');
+  await page.close();
+
+  // 6) A signed token is verified by the server and keeps its own source.
+  page = await newCheckoutPage({
+    price: 150,
+    path: '/p/e.html?c=signed-token-value',
+    initialCart: [{ id: 2, name: 'منتج قديم', price: 50, quantity: 1, affiliateId: 'AFF-9' }],
+    checkoutResponses: [{ status: 200, body: successQuote(320) }]
+  });
+  await page.waitForSelector('#assistantBanner', { state: 'visible', timeout: 15000 });
+  assert.match(await page.locator('#assistantBannerText').textContent(), /Claude/);
+  const merged = await page.evaluate(() => JSON.parse(localStorage.getItem('cartItems')));
+  assert.equal(merged.length, 2, 'the existing cart is kept, not replaced');
+  assert.equal(merged[0].affiliateId, 'AFF-9', 'affiliate attribution survives the merge');
+  assert.equal(merged[1].quantity, 3);
+  assert.equal(merged[1].aiSource, 'claude', 'the tag rides on the cart line');
+  await fillForm(page);
+  await page.locator('#submitBtn').click();
+  await page.waitForFunction(() => document.getElementById('successMsg').textContent.includes('تم إرسال طلبك بنجاح'), { timeout: 15000 });
+  const signedBody = page.checkoutBodies.at(-1);
+  assert.equal(signedBody.source, 'claude');
+  assert.equal(signedBody.affiliate_id, 'AFF-9', 'the affiliate is still sent to checkout');
+  await page.close();
+
+  // 7) A rejected token leaves the normal checkout untouched.
+  page = await newCheckoutPage({
+    price: 150,
+    path: '/p/e.html?c=expired',
+    cartLinkResponse: { valid: false, error: 'EXPIRED' },
+    checkoutResponses: [{ status: 200, body: successQuote(170) }]
+  });
+  await page.waitForSelector('#checkoutPriceNotice', { state: 'visible', timeout: 15000 });
+  assert.equal(await page.locator('#assistantBanner').isVisible(), false, 'no banner for an invalid token');
+  const untouched = await page.evaluate(() => JSON.parse(localStorage.getItem('cartItems')));
+  assert.equal(untouched.length, 1);
+  await fillForm(page);
+  await page.locator('#submitBtn').click();
+  await page.waitForFunction(() => document.getElementById('successMsg').textContent.includes('تم إرسال طلبك بنجاح'), { timeout: 15000 });
+  assert.equal(page.checkoutBodies.at(-1).source, null, 'a normal order stays untagged');
   await page.close();
 
   console.log('checkout Playwright tests passed');

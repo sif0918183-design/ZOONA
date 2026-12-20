@@ -343,6 +343,21 @@
             font-size: 0.85rem;
         }
 
+        .order-source-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin-top: 4px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #E8F5E9;
+            color: #1B5E20;
+            border: 1px solid #A5D6A7;
+            font-weight: 700;
+            font-size: 11px;
+            white-space: nowrap;
+        }
+
         .product-info {
             line-height: 1.4;
         }
@@ -1739,6 +1754,26 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                 return statusMap[status] || 'pending';
             }
 
+            const ORDER_SOURCE_LABELS = {
+                chatgpt: 'ChatGPT',
+                claude: 'Claude',
+                gemini: 'Gemini',
+                perplexity: 'Perplexity',
+                copilot: 'Copilot',
+                whatsapp: 'واتساب',
+                agent: 'وكيل ذكي'
+            };
+
+            // Marks orders whose basket was prepared by an AI assistant (signed cart link).
+            function orderSourceBadge(source) {
+                const key = String(source || '').trim().toLowerCase();
+                const label = ORDER_SOURCE_LABELS[key];
+                if (!label) return '';
+                return `<br><small class="order-source-badge" title="السلة أعدّها ${label} وأكّدها العميل بنفسه">
+                    <i class="fas fa-robot"></i> عبر ${label}
+                </small>`;
+            }
+
             function displayOrders(orders, affiliates, products) {
                 const tbody = document.getElementById('ordersBody');
                 const searchTerm = document.getElementById('searchOrders').value.toLowerCase();
@@ -1779,7 +1814,7 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                     
                     const row = document.createElement('tr');
                     row.innerHTML = `
-                        <td>${order.order_id || 'غير متوفر'}</td>
+                        <td>${order.order_id || 'غير متوفر'}${orderSourceBadge(order.source)}</td>
                         <td class="customer-info">
                             <div class="customer-name">${order.name || 'غير متوفر'}</div>
                             <div class="customer-phone">${order.phone || ''}</div>

@@ -25,6 +25,7 @@ let insertedOrder = null;
 let insertedOrderProducts = null;
 let stockPatches = [];
 let stockColumnMissing = false;
+let sourceColumnMissing = false;
 let stockSelectAttempts = 0;
 
 function jsonResponse(body, status = 200) {
@@ -51,7 +52,11 @@ global.fetch = async (url, options = {}) => {
     return jsonResponse(coupons);
   }
   if (href.endsWith('/rest/v1/orders') && method === 'POST') {
-    insertedOrder = JSON.parse(options.body)[0];
+    const payload = JSON.parse(options.body)[0];
+    if (sourceColumnMissing && 'source' in payload) {
+      return jsonResponse({ message: 'column "source" of relation "orders" does not exist' }, 400);
+    }
+    insertedOrder = payload;
     return jsonResponse([insertedOrder], 201);
   }
   if (href.endsWith('/rest/v1/order_products') && method === 'POST') {
@@ -107,6 +112,7 @@ function baseBody(overrides = {}) {
 
 function reset() {
   insertedOrder = null;
+  sourceColumnMissing = false;
   insertedOrderProducts = null;
   stockPatches = [];
   coupons = [];
@@ -242,5 +248,25 @@ assert.equal(stockPatches.length, 1);
 assert.equal('stock_qty' in stockPatches[0].body, false);
 assert.equal(stockPatches[0].body.sold_count, 9);
 assert.equal(stockSelectAttempts, 1, 'the products query retried without stock_qty');
+
+// 14) The assistant that prepared the basket is stored with the order.
+reset();
+res = await call(baseBody({ source: 'chatgpt', expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
+assert.equal(res.statusCode, 200);
+assert.equal(insertedOrder.source, 'chatgpt');
+
+// 15) Only the known assistants are accepted; anything else stays untagged.
+reset();
+res = await call(baseBody({ source: 'some-random-bot', expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
+assert.equal(res.statusCode, 200);
+assert.equal('source' in insertedOrder, false);
+
+// 16) Without order_source_setup.sql the order is still saved, just untagged.
+reset();
+sourceColumnMissing = true;
+res = await call(baseBody({ source: 'claude', expected_total: 220, expected_items: [{ product_id: 1, price: 100 }] }));
+assert.equal(res.statusCode, 200);
+assert.equal(res.body.success, true);
+assert.equal('source' in insertedOrder, false, 'the retry drops the missing column');
 
 console.log('checkout endpoint tests passed');

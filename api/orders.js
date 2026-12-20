@@ -4,6 +4,7 @@
  * Also hosts the server-authoritative checkout handler (action=checkout).
  */
 import { handleCheckout } from '../lib/checkout.js';
+import { signCart, verifyCart, parseItems, cartLinkUrl } from '../lib/cart-link.js';
 
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const LOGIN_MAX_ATTEMPTS = 6;
@@ -114,7 +115,49 @@ async function findAffiliateByLoginId(supabaseUrl, key, id) {
 }
 
 
+// Public, read-only helper for AI assistants: it either signs a basket or
+// verifies a signed one. It touches no tables, so it is open to any origin.
+function handleCartLink(req, res, url) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
+  res.setHeader('Cache-Control', 'no-store');
+
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', ['GET', 'HEAD']);
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const token = url.searchParams.get('t');
+  if (token) {
+    const result = verifyCart(token);
+    if (!result.valid) return res.status(400).json({ valid: false, error: result.error });
+    return res.status(200).json(result);
+  }
+
+  const items = parseItems(url.searchParams.get('items'));
+  if (items.length === 0) {
+    return res.status(400).json({ error: 'EMPTY_CART', message: 'مرر items=id x الكمية، مثال: items=257x1,300x2' });
+  }
+
+  const signed = signCart({ items, source: url.searchParams.get('src') });
+  return res.status(200).json({
+    url: cartLinkUrl(signed.token),
+    token: signed.token,
+    items: signed.items,
+    source: signed.source,
+    expires_at: signed.expires_at,
+    currency: 'SDG',
+    note: 'يفتح هذا الرابط سلة جاهزة في صفحة الدفع. الطلب لا يُنشأ إلا بعد أن يؤكده العميل بنفسه ويدفع عند الاستلام.'
+  });
+}
+
 export default async function handler(req, res) {
+  const requestUrl = new URL(req.url, `http://${req.headers.host}`);
+  if (requestUrl.searchParams.get('action') === 'cart-link') {
+    return handleCartLink(req, res, requestUrl);
+  }
+
   // 1. Origin Restriction
   const origin = req.headers.origin || req.headers.referer || '';
   const allowedOrigins = [

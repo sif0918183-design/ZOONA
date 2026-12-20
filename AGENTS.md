@@ -21,6 +21,7 @@ node verification/test_imagekit_lookup.mjs
 node verification/test_seo_pages.mjs
 node verification/test_affiliate_login.mjs
 node verification/test_ai_discovery.mjs
+node verification/test_cart_link.mjs
 node verification/test_products_and_prices.mjs
 node verification/test_discount_stock.mjs
 ```
@@ -59,6 +60,21 @@ node verification/test_admin_ui_playwright.mjs
 - The home page opens with a six-slide carousel (`#znAd`) linking to `https://tracka.zoonasd.com`. It is the only Tracka entry point above the catalog: the store owner asked for no extra cards there so products stay above the fold. All sizing derives from `--u` (a container query on `.zn-wrap`), so the banner scales with its width instead of the viewport; keep new metrics in `calc(var(--u) * n)` and give text a `max()` floor so it stays readable on a 320px screen.
 - Slide copy is the product positioning: riders (tracking, trusted drivers, cash or wallet), **drivers are free on in-city rides** (zero commission, no subscription — this replaced the old "10,000 welcome credit"), **limousine rental by day, week or month** (third service, launched with `.c7`), intercity travel, the non-profit promise (the light `.c4` card, which flips `.zn-ad.zn-light` for the brand and dots), and one account for three services. The driver slide is the only place that claims the free-for-drivers offer, so keep it in sync with the app's actual commission policy.
 - Slides are plain `<a>` elements; the carousel script builds one dot per child and handles autoplay, drag and pause-on-hidden, so adding or removing a slide needs no JS change. `.zn-ad` uses a fixed `aspect-ratio` with `overflow:hidden`, so every slide must keep its text inside the padding — check a 320px viewport after copy edits.
+
+## Assistant-prepared orders (signed cart links)
+
+An AI assistant never creates an order. It prepares a basket and the customer confirms it:
+
+1. `GET /api/cart-link?items=257x1,300x2&src=chatgpt` (rewrite to `/api/orders?action=cart-link`) returns `{ url, token, expires_at, items }`. The token is `base64url(payload).hmacSHA256` with a 7-day expiry and carries the items, so nothing can be swapped afterwards.
+2. `GET /api/cart-link?t=<token>` verifies it and returns `{ valid, items, source }`.
+3. `p/e.html?c=<token>` (or `?items=257x1` unsigned, plus `&src=`) fills the cart in `applyAssistantPrefill()`, keeps whatever was already in the cart, and shows a "سلة أعدّها مساعد ذكي" banner. The items param is stripped from the URL after use; `src` stays for attribution.
+4. The customer fills name/phone/address/city and confirms; `/api/checkout` validates prices, stock, city and coupons exactly as before.
+
+- The tag rides on the cart lines (`aiSource` on each item), so it survives refreshes and merges; `createNewOrder` sends it as `source`.
+- `lib/checkout.js` whitelists `chatgpt|claude|gemini|perplexity|copilot|whatsapp|agent` and writes `orders.source`. If the column is missing it logs and saves the order without the tag, so checkout never breaks.
+- `p/admin-controlm.html` shows an «عبر ChatGPT» pill under the order id (`orderSourceBadge`). Any new source needs to be added in `lib/cart-link.js` (`AI_SOURCES`), `lib/checkout.js` (`ORDER_SOURCES`), `p/e.html` (`ASSISTANT_SOURCES`) and the admin labels.
+- Run `order_source_setup.sql` to add the column; set `CART_SIGNING_SECRET` in Vercel (it falls back to `SUPABASE_SERVICE_ROLE_KEY`).
+- The affiliate path is untouched: prefill never writes `affiliateId`, and the signed-token test asserts the stored affiliate is still sent to checkout.
 
 ## Visibility for AI assistants (llms.txt, feed.json, schema)
 

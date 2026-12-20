@@ -9,6 +9,10 @@
       "destination": "/api/products?feed=1"
     },
     {
+      "source": "/api/cart-link",
+      "destination": "/api/orders?action=cart-link"
+    },
+    {
       "source": "/api/prices",
       "destination": "/api/products?prices=1"
     },

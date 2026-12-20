@@ -180,6 +180,69 @@ try {
   }, { timeout: 15000 });
   assert.deepEqual(bulkBody, { percent: 20, warehouse: null });
 
+  // Orders prepared by an AI assistant are labelled in the orders table.
+  await controlPage.close();
+  const ordersPage = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const ORDERS = [
+    {
+      order_id: 'ZOONA-AI-1',
+      name: 'أحمد',
+      phone: '0912345678',
+      affiliate_id: 'direct',
+      city: 'الخرطوم',
+      total_amount: 320,
+      shipping_cost: 20,
+      status: 'new',
+      source: 'chatgpt',
+      created_at: '2026-12-20T10:00:00+00:00',
+      order_products: [{ product_id: 1, product_name: 'منتج تجريبي', quantity: 2, price: 150 }]
+    },
+    {
+      order_id: 'ZOONA-DIRECT-2',
+      name: 'سارة',
+      phone: '0999999999',
+      affiliate_id: 'direct',
+      city: 'الخرطوم',
+      total_amount: 150,
+      shipping_cost: 20,
+      status: 'new',
+      created_at: '2026-12-20T11:00:00+00:00',
+      order_products: [{ product_id: 1, product_name: 'منتج تجريبي', quantity: 1, price: 150 }]
+    }
+  ];
+
+  await ordersPage.route('**/*', async (route) => {
+    const url = route.request().url();
+    if (url.startsWith(`${BASE}/api/orders`)) {
+      const endpoint = decodeURIComponent(new URL(url).searchParams.get('endpoint') || '');
+      if (endpoint.startsWith('orders')) return route.fulfill(jsonResponse(ORDERS));
+      if (endpoint.startsWith('products')) return route.fulfill(jsonResponse(products));
+      return route.fulfill(jsonResponse([]));
+    }
+    if (url.startsWith(`${BASE}/api/admin-products`)) return route.fulfill(jsonResponse(products));
+    if (url.startsWith(`${BASE}/`)) return route.continue();
+    if (url.startsWith('https://ik.imagekit.io/')) {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+    }
+    return route.abort();
+  });
+  await ordersPage.addInitScript(() => {
+    localStorage.setItem('admin_auth', JSON.stringify({
+      auth: '1',
+      password: 'test-password',
+      expiry: Date.now() + 86400000
+    }));
+  });
+  await ordersPage.goto(`${BASE}/p/admin-controlm.html`, { waitUntil: 'domcontentloaded' });
+  await ordersPage.evaluate(() => showTab('orders'));
+  await ordersPage.waitForSelector('#ordersBody tr', { timeout: 15000 });
+  const aiRow = ordersPage.locator('#ordersBody tr', { hasText: 'ZOONA-AI-1' });
+  const directRow = ordersPage.locator('#ordersBody tr', { hasText: 'ZOONA-DIRECT-2' });
+  assert.equal(await aiRow.locator('.order-source-badge').count(), 1, 'the AI order is labelled');
+  assert.match(await aiRow.locator('.order-source-badge').textContent(), /عبر ChatGPT/);
+  assert.equal(await directRow.locator('.order-source-badge').count(), 0, 'a direct order has no label');
+  await ordersPage.close();
+
   console.log('admin UI Playwright tests passed');
 } finally {
   if (browser) await browser.close();

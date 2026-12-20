@@ -826,6 +826,11 @@
                 </div>
             </div>
             
+            <div id="assistantBanner" style="display:none; margin-bottom:14px; padding:12px 14px; border-radius:12px; background:#E8F5E9; border:1px solid #A5D6A7; color:#1B5E20; font-size:13px; line-height:1.7;">
+                <strong><i class="fas fa-robot"></i> سلة أعدّها مساعد ذكي</strong>
+                <div id="assistantBannerText"></div>
+            </div>
+
             <div class="products-summary" id="productsSummary">
                 <h4><i class="fas fa-shopping-cart"></i> المنتجات المطلوبة</h4>
                 <div id="productsList"></div>
@@ -1009,6 +1014,116 @@
             }
         }
 
+        // ========== سلة جاهزة من مساعد ذكي ==========
+        const ASSISTANT_SOURCES = {
+            chatgpt: 'ChatGPT',
+            claude: 'Claude',
+            gemini: 'Gemini',
+            perplexity: 'Perplexity',
+            copilot: 'Copilot',
+            whatsapp: 'واتساب',
+            agent: 'وكيل ذكي'
+        };
+
+        function parseAssistantItems(raw) {
+            const items = [];
+            const seen = new Set();
+            String(raw || '').split(',').forEach(chunk => {
+                const match = chunk.trim().match(/^(\d+)(?:\s*[x*:]\s*(\d+))?$/);
+                if (!match) return;
+                const id = Number(match[1]);
+                const quantity = Math.min(99, Math.max(1, Number(match[2] || 1)));
+                if (!id || seen.has(id) || items.length >= 20) return;
+                seen.add(id);
+                items.push({ id, quantity });
+            });
+            return items;
+        }
+
+        // Adds the assistant's products to the existing cart without touching the
+        // affiliate fields, then lets the normal refresh fill names, prices and cities.
+        function mergeAssistantItems(items, source) {
+            if (!Array.isArray(items) || items.length === 0) return 0;
+            const assistantSource = ASSISTANT_SOURCES[source] ? source : null;
+            const added = [];
+            items.forEach(item => {
+                const id = Number(item.id);
+                if (!id) return;
+                const existing = cartItems.find(cartItem => Number(cartItem.id) === id);
+                if (existing) {
+                    existing.quantity = Math.max(Number(existing.quantity) || 1, Number(item.quantity) || 1);
+                    if (assistantSource) existing.aiSource = assistantSource;
+                } else {
+                    const entry = { id, quantity: Math.min(99, Math.max(1, Number(item.quantity) || 1)) };
+                    if (assistantSource) entry.aiSource = assistantSource;
+                    cartItems.push(entry);
+                }
+                added.push(id);
+            });
+            localStorage.setItem('cartItems', JSON.stringify(cartItems));
+            showAssistantBanner(cartAssistantSource(), added.length);
+            return added.length;
+        }
+
+        // The tag rides on the cart lines, so it survives refreshes and cart merges.
+        function cartAssistantSource() {
+            const tagged = cartItems.find(item => item && ASSISTANT_SOURCES[item.aiSource]);
+            return tagged ? tagged.aiSource : null;
+        }
+
+        function showAssistantBanner(source, count) {
+            const banner = document.getElementById('assistantBanner');
+            const bannerText = document.getElementById('assistantBannerText');
+            if (!banner || !bannerText || !ASSISTANT_SOURCES[source]) return;
+            const label = ASSISTANT_SOURCES[source];
+            const items = count || cartItems.filter(item => item && item.aiSource === source).length;
+            bannerText.textContent = `جهّز ${label} ${items} منتج في سلتك. راجع المنتجات والأسعار، أدخل بياناتك، ثم اضغط تأكيد الطلب — الدفع عند الاستلام.`;
+            banner.style.display = 'block';
+        }
+
+        async function applyAssistantPrefill() {
+            const params = new URLSearchParams(window.location.search);
+            const token = params.get('c');
+            const rawItems = params.get('items');
+            const rawSource = String(params.get('src') || '').toLowerCase();
+            if (!token && !rawItems) {
+                showAssistantBanner(cartAssistantSource(), 0);
+                return;
+            }
+
+            let items = [];
+            let source = ASSISTANT_SOURCES[rawSource] ? rawSource : null;
+
+            if (token) {
+                try {
+                    const res = await fetch(`/api/cart-link?t=${encodeURIComponent(token)}`, { cache: 'no-store' });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok && data.valid) {
+                        items = data.items || [];
+                        source = data.source || source;
+                    } else {
+                        console.warn('Cart link rejected:', data.error);
+                    }
+                } catch (error) {
+                    console.error('Cart link fetch failed:', error);
+                }
+            } else {
+                items = parseAssistantItems(rawItems);
+            }
+
+            const added = mergeAssistantItems(items, source);
+            if (added > 0) {
+                await fetchFreshCartProducts();
+                // Drop the token from the address bar so a refresh cannot re-add it.
+                params.delete('c');
+                params.delete('items');
+                const query = params.toString();
+                if (window.history.replaceState) {
+                    window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+                }
+            }
+        }
+
         // ========== دوال API ==========
         let cartItems = JSON.parse(localStorage.getItem('cartItems')) || [];
         let userAddress = '';
@@ -1130,6 +1245,7 @@
 
                 cartItems = nextCart;
                 localStorage.setItem('cartItems', JSON.stringify(cartItems));
+                syncWarehouseSections();
                 pricesFresh = true;
                 pricesStale = false;
 
@@ -1456,7 +1572,8 @@
                 coupon_code: orderData.couponCode || null,
                 expected_total: orderData.total,
                 expected_items: cartItems.map(item => ({ product_id: item.id, price: item.price })),
-                confirm_price_change: confirmPriceChange
+                confirm_price_change: confirmPriceChange,
+                source: cartAssistantSource()
             };
 
             const res = await fetch('/api/checkout', {
@@ -1721,10 +1838,29 @@
             return { cod: codCities, prepaid: prepaidCities };
         }
 
+        // A cart that arrived as {id, quantity} only (assistant link) has no
+        // warehouse yet, so the sections are rebuilt once the fresh fetch fills it.
+        let renderedWarehouseSignature = null;
+
+        function warehouseSignature() {
+            const warehouses = getUniqueWarehouses();
+            return Object.keys(warehouses).sort().map(name =>
+                `${name}:${warehouses[name].map(item => `${item.id}x${item.quantity}x${item.price}`).join(',')}`
+            ).join('|');
+        }
+
+        function syncWarehouseSections() {
+            if (warehouseSignature() === renderedWarehouseSignature) return;
+            renderWarehouseSections();
+        }
+
         function renderWarehouseSections() {
             const productsList = document.getElementById('productsList');
             const warehouses = getUniqueWarehouses();
-            const warehouseNames = Object.keys(warehouses);
+            // A cart line whose product vanished has no warehouse; it is reported by
+            // the availability notice instead of breaking this render.
+            const warehouseNames = Object.keys(warehouses).filter(name => name && name !== 'undefined');
+            renderedWarehouseSignature = warehouseSignature();
             
             if (warehouseNames.length === 0) {
                 productsList.innerHTML = '<p style="text-align: center; color: #666; padding: 15px; font-size: 0.9rem;">لا توجد منتجات في السلة</p>';
@@ -1742,7 +1878,7 @@
                     warehouseSelections[warehouseName] = { city: null, type: null, price: 0 };
                 }
 
-                const warehouseTotal = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+                const warehouseTotal = items.reduce((sum, item) => sum + ((Number(item.price) || 0) * item.quantity), 0);
                 
                 html += `<div class="warehouse-section" data-warehouse="${warehouseName}">`;
                 html += `<div class="warehouse-title">
@@ -1751,12 +1887,13 @@
                 </div>`;
 
                 items.forEach(item => {
-                    const itemTotal = item.price * item.quantity;
+                    const itemPrice = Number(item.price) || 0;
+                    const itemTotal = itemPrice * item.quantity;
                     html += `
                         <div class="product-item">
                             <div>
                                 <div class="product-name">${item.name}</div>
-                                <div class="product-details">الكمية: ${item.quantity} | السعر: ${item.price.toLocaleString()} SDG</div>
+                                <div class="product-details">الكمية: ${item.quantity} | السعر: ${item.price ? itemPrice.toLocaleString() : '—'} SDG</div>
                             </div>
                             <div class="product-price">${itemTotal.toLocaleString()} SDG</div>
                         </div>
@@ -2132,7 +2269,7 @@
         }
         
         // ========== تهيئة الصفحة ==========
-        document.addEventListener('DOMContentLoaded', function() {
+        document.addEventListener('DOMContentLoaded', async function() {
             userId = getOrCreateUserId();
             displayUserId();
             
@@ -2152,6 +2289,13 @@
             }
             
             loadSavedLocationFromTopbar();
+
+            // A broken assistant link must never stop the normal checkout flow.
+            try {
+                await applyAssistantPrefill();
+            } catch (error) {
+                console.error('Assistant prefill failed:', error);
+            }
             
             const warehouses = getUniqueWarehouses();
             Object.keys(warehouses).forEach(name => {
