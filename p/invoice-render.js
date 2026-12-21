@@ -550,7 +550,7 @@
     ctx.textAlign = 'right'; ctx.fillStyle = INK; ctx.font = font(16, 900); ctx.fillText('الإجمالي المستحق', right - 14, y + summaryH - 17);
     ctx.textAlign = 'left'; ctx.fillStyle = RED; ctx.font = font(20, 900); ctx.fillText(money(data.total), pad + 14, y + summaryH - 15);
     y += summaryH + 18; ctx.textAlign = 'center'; ctx.fillStyle = MUTED; ctx.font = font(11, 500); ctx.fillText('فاتورة مبدئية — ليست إيصال دفع', width / 2, y + 4);
-    ctx.fillStyle = RED; ctx.font = font(12, 800); ctx.fillText('شكراً لاختيارك متجر زونا', width / 2, y + 25); y += 52;
+    ctx.fillStyle = RED; ctx.font = font(12, 800); ctx.fillText('شكراً لاختيارك متجر زونا', width / 2, y + 23); ctx.fillStyle = INK; ctx.font = font(11.5, 700); ctx.fillText(SUPPORT.email, width / 2, y + 46); y += 68;
     const finalHeight = Math.ceil(y + 26), output = document.createElement('canvas');
     output.width = scratch.width; output.height = Math.round(finalHeight * scale);
     const out = output.getContext('2d'); out.fillStyle = '#fff'; out.fillRect(0, 0, output.width, output.height);
@@ -600,25 +600,14 @@
     toast('جاري تجهيز ملف الفاتورة…', 4000);
     try {
       const JsPDF = await ensurePdfLibrary();
-      const canvas = await drawSheet(data, 3, 'a4');
-      const pdf = new JsPDF('p', 'mm', 'a4');
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
+      const layout = global.innerWidth && global.innerWidth >= 760 ? 'a4' : 'mobile';
+      const canvas = await drawSheet(data, 3, layout);
       const imageData = canvas.toDataURL('image/png');
-      const imageHeight = (canvas.height * pageWidth) / canvas.width;
-
-      if (imageHeight <= pageHeight) {
-        pdf.addImage(imageData, 'PNG', 0, 0, pageWidth, imageHeight);
-      } else {
-        let offset = 0;
-        let remaining = imageHeight;
-        while (remaining > 0) {
-          pdf.addImage(imageData, 'PNG', 0, -offset, pageWidth, imageHeight);
-          remaining -= pageHeight;
-          offset += pageHeight;
-          if (remaining > 0) pdf.addPage();
-        }
-      }
+      // One PDF page with exactly the same aspect ratio and rendered image as the viewer.
+      const pageWidth = 210;
+      const pageHeight = (canvas.height * pageWidth) / canvas.width;
+      const pdf = new JsPDF({ orientation: 'p', unit: 'mm', format: [pageWidth, pageHeight], compress: true });
+      pdf.addImage(imageData, 'PNG', 0, 0, pageWidth, pageHeight, undefined, 'FAST');
 
       pdf.save(`${data.id || 'ZOONA-invoice'}.pdf`);
       if (isEmbeddedApp()) {
@@ -675,7 +664,7 @@
     });
 
     const layout = global.innerWidth && global.innerWidth >= 760 ? 'a4' : 'mobile';
-    drawSheet(data, 2, layout)
+    drawSheet(data, 3, layout)
       .then((canvas) => {
         const url = canvas.toDataURL('image/png');
         body.innerHTML = '';
@@ -735,7 +724,7 @@
     container.innerHTML = '<div class="zi-loading">جاري تجهيز الفاتورة…</div>';
     try {
       const layout = global.innerWidth && global.innerWidth < 760 ? 'mobile' : 'a4';
-      const canvas = await drawSheet(normalize(order), 2, layout);
+      const canvas = await drawSheet(normalize(order), 3, layout);
       container.innerHTML = '';
       const image = new Image();
       image.src = canvas.toDataURL('image/png');
