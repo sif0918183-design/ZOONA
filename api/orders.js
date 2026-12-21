@@ -5,6 +5,7 @@
  */
 import { handleCheckout } from '../lib/checkout.js';
 import { signCart, verifyCart, parseItems, cartLinkUrl } from '../lib/cart-link.js';
+import { handleMyOrders } from '../lib/my-orders.js';
 
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const LOGIN_MAX_ATTEMPTS = 6;
@@ -228,6 +229,16 @@ export default async function handler(req, res) {
   const SUPABASE_URL = process.env.SUPABASE_URL;
   const SUPABASE_KEY = process.env.SUPABASE_KEY;
   const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  // Storefront order history and invoices: read-only, scoped to the caller's user id.
+  if (action === 'my_orders' || action === 'order_invoice') {
+    return handleMyOrders(req, res, {
+      action,
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: SUPABASE_KEY,
+      serviceKey: SERVICE_KEY
+    });
+  }
 
   // Turnstile site key for the marketer page (the secret never leaves the server)
   if (action === 'get_turnstile_config') {

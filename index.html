@@ -121,7 +121,7 @@
       {
         "@type": "Question",
         "name": "كيف أتابع طلبي؟",
-        "acceptedAnswer": { "@type": "Answer", "text": "من زر «طلباتي» في أسفل الموقع، أدخل رقم الهاتف الذي استخدمته في الطلب لتظهر لك حالة الطلب." }
+        "acceptedAnswer": { "@type": "Answer", "text": "من زر «طلباتي» في أسفل الموقع تظهر كل طلباتك المسجلة على هذا الجهاز مع حالتها المحدَّثة من إدارة المتجر، ولكل طلب فاتورة مبدئية رسمية يمكنك تحميلها أو طباعتها." }
       },
       {
         "@type": "Question",
@@ -582,6 +582,27 @@ html, body {
 .orders-status-delivered { background:#e8f5e8; color:#2e7d32; }
 .orders-status-cancelled { background:#ffebee; color:#d32f2f; }
 .orders-status-completed { background:#e8f5e8; color:#2e7d32; }
+.orders-list { display:flex; flex-direction:column; gap:10px; }
+.order-card { border:1px solid #eceff1; border-radius:14px; padding:12px; background:#fff; transition:.25s; }
+.order-card.is-unread { border-color:#ffcdd2; background:linear-gradient(180deg,#fff5f5,#fff 55%); box-shadow:0 2px 10px rgba(214,0,0,.07); }
+.order-card-head { display:flex; align-items:center; gap:8px; width:100%; background:none; border:none; padding:0; font-family:var(--font); cursor:pointer; text-align:right; }
+.order-unread-badge { flex:0 0 auto; width:22px; height:22px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:11px; font-weight:900; color:#fff; background:var(--red); box-shadow:0 0 0 3px rgba(214,0,0,.12); transition:.3s; }
+.order-unread-badge.is-seen { background:#2e7d32; box-shadow:none; }
+.order-card-main { flex:1; display:flex; flex-direction:column; gap:2px; min-width:0; }
+.order-card-id { font-size:13px; font-weight:800; color:#1a1a1a; direction:ltr; text-align:right; }
+.order-card-meta { font-size:11px; color:#78909c; }
+.order-card-chevron { color:#b0bec5; font-size:12px; transition:transform .25s; }
+.order-card.open .order-card-chevron { transform:rotate(180deg); }
+.order-card-total { font-size:16px; font-weight:900; color:var(--red); margin-top:6px; }
+.order-card-details { display:none; margin-top:10px; border-top:1px dashed #e0e0e0; padding-top:10px; }
+.order-card.open .order-card-details { display:block; }
+.order-detail-row { display:flex; justify-content:space-between; gap:10px; font-size:12px; padding:4px 0; }
+.order-detail-row span:first-child { color:#78909c; flex:0 0 auto; }
+.order-detail-row span:last-child { color:#263238; font-weight:700; text-align:left; }
+.order-invoice-btn { display:flex; align-items:center; justify-content:center; gap:6px; margin-top:10px; background:#f1f8e9; color:#2e7d32; border:1px solid #c5e1a5; padding:10px; border-radius:10px; font-size:12px; font-weight:800; text-decoration:none; }
+.order-invoice-btn:hover { background:#e8f5e9; }
+.orders-foot-note { margin-top:12px; font-size:11px; color:#78909c; display:flex; gap:6px; align-items:flex-start; line-height:1.6; }
+.orders-foot-note i { color:#90a4ae; margin-top:2px; }
 
 @keyframes popupAppear { from { opacity:0; transform:translateY(20px); } to { opacity:1; transform:translateY(0); } }
 
@@ -1328,7 +1349,7 @@ html, body {
         </details>
         <details class="faq-item">
           <summary>كيف أتابع طلبي؟</summary>
-          <p>من زر «طلباتي» في أسفل الموقع، أدخل رقم الهاتف الذي استخدمته في الطلب لتظهر لك حالة الطلب.</p>
+          <p>من زر «طلباتي» في أسفل الموقع تظهر كل طلباتك المسجلة على هذا الجهاز مع حالتها المحدَّثة من إدارة المتجر، ولكل طلب فاتورة مبدئية رسمية يمكنك تحميلها أو طباعتها.</p>
         </details>
         <details class="faq-item">
           <summary>كيف أصبح مسوقاً في زونا؟</summary>
@@ -1395,7 +1416,7 @@ html, body {
     <button class="nav-item" id="nav-orders" onclick="openOrdersPopup()">
       <i class="fas fa-box"></i>
       <span>طلباتي</span>
-      <span class="orders-badge" id="ordersBadge" style="display:none;">0</span>
+      <span class="orders-badge" id="ordersBadge">0</span>
     </button>
     <button class="nav-item" id="nav-more" onclick="switchTab('more')">
       <i class="fas fa-ellipsis-h"></i>
@@ -1712,7 +1733,6 @@ let currentStoreTab = localStorage.getItem('selectedStoreTab') || 'local'; // 'l
 const INT_PRODUCTS_CACHE_KEY = 'zoona_international_products_cache';
 const INT_CACHE_DURATION = 10 * 60 * 1000; // 10 minutes cache
 let cart = JSON.parse(localStorage.getItem('cartItems')) || [];
-let orders = JSON.parse(localStorage.getItem('zoonaOrders')) || [];
 let currentModalProduct = null;
 let modalQty = 1;
 let currentCategory = 'الكل';
@@ -3038,149 +3058,217 @@ async function goCheckout() {
   window.location.href = 'p/e.html?v=2';
 }
 
-// ── Orders API Functions (Vercel) ──
-const ORDERS_API_URL = 'https://orders-9vxn.vercel.app/api/orders';
+// ── Orders API (the same endpoint that creates the orders) ──
+const ORDERS_API_URL = '/api/orders';
+
+const ORDER_STATUS_LABELS = {
+  new: 'جديد',
+  processing: 'قيد المعالجة',
+  shipped: 'تم الشحن',
+  delivered: 'تم التسليم',
+  completed: 'مكتمل',
+  confirmed: 'مؤكد',
+  cancelled: 'ملغي'
+};
+
+// Orders in these states no longer need the customer's attention.
+const ORDER_CLOSED_STATUSES = ['delivered', 'completed', 'cancelled'];
 
 function getUserId() {
-  const storedUserId = localStorage.getItem('zoonaUserId');
-  if (storedUserId) {
-    console.log('تم العثور على معرف مستخدم:', storedUserId);
-    return storedUserId;
-  } else {
-    console.log('لا يوجد معرف مستخدم محفوظ في localStorage');
-    return null;
-  }
+  return localStorage.getItem('zoonaUserId') || null;
 }
 
-function calculateProcessingTime(orderCreatedAt) {
-  const orderTime = new Date(orderCreatedAt);
-  const orderHour = orderTime.getHours();
-  const orderMinutes = orderTime.getMinutes();
-  
-  if (orderHour >= 5 && orderHour < 13) {
-    const processingTime = new Date(orderTime);
-    processingTime.setHours(orderHour + 2, orderMinutes, 0, 0);
-    return processingTime;
-  } else {
-    const nextDay = new Date(orderTime);
-    nextDay.setDate(nextDay.getDate() + 1);
-    nextDay.setHours(5, 0, 0, 0);
-    return nextDay;
-  }
-}
-
-function checkAndUpdateOrderStatus(order) {
-  const now = new Date();
-  const orderTime = new Date(order.created_at);
-  
-  if (order.status === 'new') {
-    const processingTime = calculateProcessingTime(order.created_at);
-    if (now >= processingTime) {
-      return 'processing';
-    }
-  }
-  
-  if (order.status === 'confirmed') {
-    return 'completed';
-  }
-  
-  return order.status;
-}
-
-function countActiveOrders(orders) {
-  return orders.filter(order => {
-    const status = checkAndUpdateOrderStatus(order);
-    return status !== 'completed' && status !== 'cancelled' && status !== 'delivered';
-  }).length;
+// The status lives in Supabase and is changed by the admin; the storefront only displays it.
+function orderStatus(order) {
+  return (order && order.status) ? String(order.status) : 'new';
 }
 
 function getStatusText(status) {
-  const statusMap = {
-    'new': 'جديد',
-    'processing': 'قيد المعالجة',
-    'shipped': 'تم الشحن',
-    'delivered': 'تم التسليم',
-    'cancelled': 'ملغي',
-    'confirmed': 'مكتمل',
-    'completed': 'مكتمل'
-  };
-  return statusMap[status] || status;
+  return ORDER_STATUS_LABELS[status] || status || ORDER_STATUS_LABELS.new;
 }
 
-async function fetchUserOrders() {
-  const userId = getUserId();
-  
-  if (!userId) {
-    console.log('لا يوجد معرف مستخدم - لن يتم جلب أي طلبات');
-    return [];
-  }
-  
-  console.log('جلب الطلبات للمستخدم:', userId);
-  
+function orderStatusClass(status) {
+  return `orders-status-${ORDER_STATUS_LABELS[status] ? status : 'new'}`;
+}
+
+function getReadOrderIds() {
   try {
-    const response = await fetch(`${ORDERS_API_URL}?action=get_user_orders&userId=${userId}`);
-    
-    if (!response.ok) {
-      throw new Error(`خطأ في الاستجابة: ${response.status}`);
-    }
-    
-    const result = await response.json();
-    
-    if (!result.success) {
-      console.error('خطأ من API:', result.error);
-      return [];
-    }
-    
-    console.log('تم جلب الطلبات بنجاح:', result.orders ? result.orders.length : 0);
-    
-    if (result.orders) {
-      localStorage.setItem('userOrders', JSON.stringify(result.orders));
-      localStorage.setItem('userOrdersLastUpdate', Date.now().toString());
-    }
-    
-    return result.orders || [];
-    
-  } catch (error) {
-    console.error('خطأ في جلب الطلبات من API:', error);
-    
-    const cachedOrders = localStorage.getItem('userOrders');
-    if (cachedOrders) {
-      console.log('استخدام البيانات المخزنة محلياً كنسخة احتياطية');
-      return JSON.parse(cachedOrders);
-    }
-    
+    return new Set(JSON.parse(localStorage.getItem('readOrders') || '[]'));
+  } catch (e) {
+    return new Set();
+  }
+}
+
+function isOrderUnread(order) {
+  return !getReadOrderIds().has(order.order_id);
+}
+
+function markOrderRead(orderId) {
+  const read = getReadOrderIds();
+  if (read.has(orderId)) return false;
+  read.add(orderId);
+  localStorage.setItem('readOrders', JSON.stringify(Array.from(read)));
+  return true;
+}
+
+function unreadOrdersCount(orders) {
+  return orders.filter(order => isOrderUnread(order) && !ORDER_CLOSED_STATUSES.includes(orderStatus(order))).length;
+}
+
+function formatOrderDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function formatMoney(value) {
+  return `${(Number(value) || 0).toLocaleString()} SDG`;
+}
+
+function invoiceUrl(orderId) {
+  const params = new URLSearchParams({ order: orderId, uid: getUserId() || '' });
+  return `/p/invoice.html?${params.toString()}`;
+}
+
+function absoluteInvoiceUrl(orderId) {
+  return new URL(invoiceUrl(orderId), window.location.origin).href;
+}
+
+// Android WebView (the Flutter app) cannot save a generated file, so the invoice
+// always opens as a page that the app hands over to the external browser.
+function isEmbeddedApp() {
+  const ua = navigator.userAgent || '';
+  return /\bwv\b/.test(ua)
+    || /Android.*Version\/[\d.]+.*Chrome/.test(ua)
+    || /FBAN|FBAV|Instagram|Line\//.test(ua)
+    || Boolean(window.ReactNativeWebView)
+    || Boolean(window.FlutterBridge);
+}
+
+function openInvoicePage(orderId) {
+  const url = isEmbeddedApp() ? absoluteInvoiceUrl(orderId) : invoiceUrl(orderId);
+  const opened = window.open(url, '_blank');
+  if (!opened) {
+    window.location.href = url;
+    return;
+  }
+  if (isEmbeddedApp()) {
+    showToast('🧾 سيتم فتح الفاتورة في المتصفح لتحميلها');
+  }
+}
+
+function openInvoiceLink(event, orderId) {
+  if (event) event.preventDefault();
+  openInvoicePage(orderId);
+  return false;
+}
+
+// Supabase runs on the free plan, so the badge reads a short-lived local copy
+// and only the orders window asks the server for the current statuses.
+const ORDERS_CACHE_TTL = 10 * 60 * 1000;
+
+function readCachedOrders() {
+  try {
+    return JSON.parse(localStorage.getItem('userOrders') || '[]');
+  } catch (e) {
     return [];
   }
 }
 
-async function getOrdersWithCache() {
-  const lastUpdate = localStorage.getItem('userOrdersLastUpdate');
-  const now = Date.now();
-  const CACHE_DURATION = 5 * 60 * 1000;
+async function fetchUserOrders({ force = false } = {}) {
+  const userId = getUserId();
+  if (!userId) return [];
 
-  if (lastUpdate && (now - parseInt(lastUpdate)) < CACHE_DURATION) {
-    const cachedOrders = localStorage.getItem('userOrders');
-    if (cachedOrders) {
-      console.log('استخدام البيانات المخزنة محلياً');
-      return JSON.parse(cachedOrders);
-    }
+  const lastUpdate = Number(localStorage.getItem('userOrdersLastUpdate') || 0);
+  if (!force && Date.now() - lastUpdate < ORDERS_CACHE_TTL) {
+    return readCachedOrders();
   }
 
-  console.log('تحديث البيانات من API');
-  return await fetchUserOrders();
+  try {
+    const response = await fetch(`${ORDERS_API_URL}?action=my_orders&userId=${encodeURIComponent(userId)}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    const result = await response.json();
+    const orders = Array.isArray(result.orders) ? result.orders : [];
+    localStorage.setItem('userOrders', JSON.stringify(orders));
+    localStorage.setItem('userOrdersLastUpdate', Date.now().toString());
+    return orders;
+  } catch (error) {
+    console.error('تعذر جلب الطلبات من الخادم:', error);
+    return readCachedOrders();
+  }
+}
+
+async function getOrdersWithCache({ force = false } = {}) {
+  return fetchUserOrders({ force });
+}
+
+function orderCardHtml(order) {
+  const status = orderStatus(order);
+  const unread = isOrderUnread(order);
+  const products = Array.isArray(order.products) ? order.products : [];
+  const productsText = products.length
+    ? products.map(product => `${product.product_name} ×${product.quantity}`).join('، ')
+    : 'لا توجد منتجات';
+  const paymentText = order.payment_type === 'prepaid' ? 'دفع مقدم' : 'الدفع عند الاستلام';
+  const cities = order.city || 'غير محدد';
+  const orderId = String(order.order_id || '');
+
+  return `
+    <article class="order-card ${unread ? 'is-unread' : 'is-read'}" data-order="${orderId}">
+      <button type="button" class="order-card-head" onclick="toggleOrderDetails('${orderId}')">
+        <span class="order-unread-badge ${unread ? 'is-new' : 'is-seen'}">1</span>
+        <span class="order-card-main">
+          <span class="order-card-id">${orderId}</span>
+          <span class="order-card-meta">${formatOrderDate(order.created_at)} · ${products.length} منتج</span>
+        </span>
+        <span class="orders-status-badge ${orderStatusClass(status)}">${getStatusText(status)}</span>
+        <i class="fas fa-chevron-down order-card-chevron"></i>
+      </button>
+      <div class="order-card-total">${formatMoney(order.total_amount)}</div>
+      <div class="order-card-details">
+        <div class="order-detail-row"><span>المنتجات</span><span>${productsText}</span></div>
+        <div class="order-detail-row"><span>التوصيل</span><span>${cities} · ${formatMoney(order.shipping_cost)}</span></div>
+        <div class="order-detail-row"><span>طريقة الدفع</span><span>${paymentText}</span></div>
+        <div class="order-detail-row"><span>حالة الطلب</span><span>${getStatusText(status)}</span></div>
+        <a class="order-invoice-btn" href="${invoiceUrl(orderId)}" onclick="return openInvoiceLink(event, '${orderId}')">
+          <i class="fas fa-file-invoice"></i> تحميل الفاتورة المبدئية
+        </a>
+      </div>
+    </article>
+  `;
+}
+
+function toggleOrderDetails(orderId) {
+  const cards = document.querySelectorAll(`.order-card[data-order="${orderId}"]`);
+  let opened = false;
+  cards.forEach(card => {
+    opened = card.classList.toggle('open');
+    if (opened) {
+      card.classList.remove('is-unread');
+      card.classList.add('is-read');
+      const badge = card.querySelector('.order-unread-badge');
+      if (badge) {
+        badge.classList.remove('is-new');
+        badge.classList.add('is-seen');
+      }
+    }
+  });
+  if (opened && markOrderRead(orderId)) updateOrdersBadge();
 }
 
 async function loadOrdersPopup() {
   const container = document.getElementById('ordersPopupBody');
   const userId = getUserId();
-  
+
   if (!userId) {
     container.innerHTML = `
       <div class="orders-empty">
         <i class="fas fa-user-slash"></i>
         <h3>لا توجد طلبات</h3>
-        <p>لم يتم العثور على معرف مستخدم محفوظ</p>
-        <p style="font-size:12px;color:#666;margin-top:10px;">قم بتسجيل طلب جديد لعرضه هنا</p>
+        <p>لم يتم العثور على معرف مستخدم محفوظ على هذا الجهاز</p>
+        <p style="font-size:12px;color:#666;margin-top:10px;">قم بتسجيل طلب جديد ليظهر هنا</p>
       </div>
     `;
     return;
@@ -3190,109 +3278,41 @@ async function loadOrdersPopup() {
     <div class="orders-loading">
       <i class="fas fa-spinner fa-spin"></i>
       <p>جاري البحث عن الطلبات...</p>
-      <p style="font-size:12px;color:#666;margin-top:5px;">المعرف: ${userId}</p>
     </div>
   `;
 
-  try {
-    const orders = await getOrdersWithCache();
-    
-    if (orders.length === 0) {
-      container.innerHTML = `
-        <div class="orders-empty">
-          <i class="fas fa-clipboard-list"></i>
-          <h3>لا توجد طلبات</h3>
-          <p>لم نعثر على أي طلبات مرتبطة بمعرفك</p>
-          <p style="font-size:12px;color:#666;margin-top:10px;">المعرف: ${userId}</p>
-          <button class="orders-refresh-btn" onclick="refreshOrders()" style="margin:15px auto 0;">
-            <i class="fas fa-sync-alt"></i> تحديث البحث
-          </button>
-        </div>
-      `;
-      return;
-    }
+  const orders = await getOrdersWithCache({ force: true });
 
-    let ordersHTML = `
-      <button class="orders-refresh-btn" onclick="refreshOrders()">
-        <i class="fas fa-sync-alt"></i> تحديث الطلبات
-      </button>
-      <div style="margin-bottom:10px;font-size:11px;color:#666;">المعرف: ${userId}</div>
-      <div class="orders-table-wrap">
-        <table class="orders-table">
-          <thead>
-            <tr>
-              <th>رقم الطلب</th>
-              <th>المنتجات</th>
-              <th>السعر</th>
-              <th>التوصيل</th>
-              <th>المجموع</th>
-              <th>التاريخ</th>
-              <th>الحالة</th>
-            </tr>
-          </thead>
-          <tbody>
-    `;
-
-    orders.forEach(order => {
-      const orderDate = new Date(order.created_at).toLocaleDateString('ar-SA');
-      const currentStatus = checkAndUpdateOrderStatus(order);
-      const statusClass = `orders-status-${currentStatus}`;
-      const statusText = getStatusText(currentStatus);
-      
-      const productsInfo = order.products ? order.products.map(product => 
-        `${product.product_name} (${product.quantity})`
-      ).join('، ') : 'لا توجد منتجات';
-
-      ordersHTML += `
-        <tr>
-          <td>${order.order_id}</td>
-          <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${productsInfo}</td>
-          <td>${((order.total_amount || 0) - (order.shipping_cost || 0)).toLocaleString()} SDG</td>
-          <td>${(order.shipping_cost || 0).toLocaleString()} SDG</td>
-          <td><strong>${(order.total_amount || 0).toLocaleString()} SDG</strong></td>
-          <td>${orderDate}</td>
-          <td><span class="orders-status-badge ${statusClass}">${statusText}</span></td>
-        </tr>
-      `;
-    });
-
-    ordersHTML += `
-          </tbody>
-        </table>
-      </div>
-    `;
-
-    container.innerHTML = ordersHTML;
-    updateOrdersBadge();
-    
-  } catch (error) {
-    console.error('خطأ في تحميل الطلبات:', error);
+  if (orders.length === 0) {
     container.innerHTML = `
       <div class="orders-empty">
-        <i class="fas fa-exclamation-triangle"></i>
-        <h3>خطأ في البحث عن الطلبات</h3>
-        <p>حدث خطأ أثناء البحث عن الطلبات</p>
+        <i class="fas fa-clipboard-list"></i>
+        <h3>لا توجد طلبات</h3>
+        <p>لم نعثر على أي طلبات مرتبطة بمعرفك</p>
         <p style="font-size:12px;color:#666;margin-top:10px;">المعرف: ${userId}</p>
-        <button class="orders-refresh-btn" onclick="refreshOrders()" style="margin:15px auto 0;">
-          <i class="fas fa-sync-alt"></i> المحاولة مرة أخرى
+        <button class="orders-refresh-btn" onclick="refreshOrders()" style="margin:15px <secret-hidden> 0;">
+          <i class="fas fa-sync-alt"></i> تحديث البحث
         </button>
       </div>
     `;
+    return;
   }
+
+  container.innerHTML = `
+    <button class="orders-refresh-btn" onclick="refreshOrders()">
+      <i class="fas fa-sync-alt"></i> تحديث الطلبات
+    </button>
+    <div class="orders-list">${orders.map(orderCardHtml).join('')}</div>
+    <div class="orders-foot-note">
+      <i class="fas fa-info-circle"></i>
+      الحالة تُحدَّث من إدارة المتجر. اضغط على أي طلب لعرض التفاصيل وتحميل فاتورته المبدئية.
+    </div>
+  `;
+
+  updateOrdersBadge();
 }
 
 async function refreshOrders() {
-  console.log('تجديد البحث عن الطلبات...');
-  
-  const userId = getUserId();
-  if (!userId) {
-    console.log('لا يوجد معرف مستخدم لتحديث الطلبات');
-    return;
-  }
-  
-  localStorage.removeItem('userOrders');
-  localStorage.removeItem('userOrdersLastUpdate');
-  
   await loadOrdersPopup();
 }
 
@@ -3312,8 +3332,7 @@ document.addEventListener('DOMContentLoaded', function() {
       closeOrdersPopup();
     }
   });
-  
-  // Close on escape key
+
   document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') {
       closeOrdersPopup();
@@ -3321,46 +3340,46 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 });
 
-function updateOrdersBadge() {
-  getOrdersWithCache().then(orders => {
-    const count = countActiveOrders(orders);
-    const badge = document.getElementById('ordersBadge');
-    if (badge) {
-      if (count > 0) {
-        badge.textContent = count > 9 ? '9+' : count;
-        badge.classList.add('show');
-      } else {
-        badge.classList.remove('show');
-      }
-    }
-  });
+async function updateOrdersBadge() {
+  const badge = document.getElementById('ordersBadge');
+  if (!badge) return;
+
+  if (!getUserId()) {
+    badge.classList.remove('show');
+    return;
+  }
+
+  const orders = await getOrdersWithCache();
+  const count = unreadOrdersCount(orders);
+  badge.textContent = count > 9 ? '9+' : String(count);
+  badge.classList.toggle('show', count > 0);
 }
 
-// Start order status checker (runs every minute)
+function ordersSnapshot(orders) {
+  return orders.map(order => `${order.order_id}:${orderStatus(order)}`).join('|');
+}
+
+let lastOrdersSnapshot = null;
+
+// Picks up admin status changes without a page reload.
 function startOrderStatusChecker() {
   setInterval(async () => {
-    console.log('فحص تلقائي لحالة الطلبات...');
-    const orders = await getOrdersWithCache();
-    let needsUpdate = false;
-    
-    orders.forEach(order => {
-      const originalStatus = order.status;
-      const newStatus = checkAndUpdateOrderStatus(order);
-      
-      if (originalStatus !== newStatus) {
-        needsUpdate = true;
-      }
-    });
-    
-    if (needsUpdate) {
-      console.log('تحديث الواجهة بسبب تغيير في حالة الطلبات');
-      updateOrdersBadge();
-      
-      if (document.getElementById('ordersPopup').classList.contains('show')) {
-        loadOrdersPopup();
-      }
+    if (document.visibilityState !== 'visible' || !getUserId()) return;
+    const orders = await fetchUserOrders({ force: true });
+    const snapshot = ordersSnapshot(orders);
+    const changed = lastOrdersSnapshot !== null && snapshot !== lastOrdersSnapshot;
+    lastOrdersSnapshot = snapshot;
+
+    updateOrdersBadge();
+
+    if (changed && document.getElementById('ordersPopup').classList.contains('show')) {
+      loadOrdersPopup();
     }
-  }, 60000);
+  }, 5 * 60 * 1000);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) updateOrdersBadge();
+  });
 }
 
 // Initialize orders counter on load
@@ -3368,10 +3387,12 @@ setTimeout(() => {
   updateOrdersBadge();
 }, 2000);
 
-// ── Render Orders ──
-function renderOrders() {
+// ── Render Orders (the "طلباتي" tab uses the same live data as the popup) ──
+async function renderOrders() {
   const container = document.getElementById('ordersContent');
-  if (orders.length === 0) {
+  if (!container) return;
+
+  if (!getUserId()) {
     container.innerHTML = `
       <div class="orders-empty">
         <i class="fas fa-box-open"></i>
@@ -3382,23 +3403,33 @@ function renderOrders() {
     return;
   }
 
-  container.innerHTML = orders.map((o, i) => `
-    <div class="order-card">
-      <div class="order-status">${o.status || 'قيد المعالجة'}</div>
-      <div class="order-id">رقم الطلب: ${o.id || 'N/A'}</div>
-      <div class="order-items">${o.items ? o.items.map(x=>x.name).join('، ') : 'طلب'}</div>
-      <div class="order-total">${o.total ? o.total.toLocaleString() + ' SDG' : ''}</div>
-      <div class="order-date">${o.date || ''}</div>
-    </div>
-  `).join('') + `<button class="clear-orders-btn" onclick="clearOrders()">مسح السجل</button>`;
-}
+  container.innerHTML = `
+    <div class="orders-loading">
+      <i class="fas fa-spinner fa-spin"></i>
+      <p>جاري تحميل الطلبات...</p>
+    </div>`;
 
-function clearOrders() {
-  if (confirm('هل تريد مسح سجل الطلبات؟')) {
-    orders = [];
-    localStorage.removeItem('zoonaOrders');
-    renderOrders();
+  const userOrders = await fetchUserOrders({ force: true });
+
+  if (userOrders.length === 0) {
+    container.innerHTML = `
+      <div class="orders-empty">
+        <i class="fas fa-box-open"></i>
+        <h3 style="color:#888; font-size:18px;">لا توجد طلبات بعد</h3>
+        <p style="color:#aaa; font-size:14px; margin-bottom:20px;">سيظهر طلبك هنا بعد إتمامه</p>
+        <button class="go-shop" onclick="switchTab('home')">تسوق الآن</button>
+      </div>`;
+    return;
   }
+
+  container.innerHTML = `
+    <div class="orders-list" style="padding:12px;">${userOrders.map(orderCardHtml).join('')}</div>
+    <div class="orders-foot-note" style="margin:0 12px 16px;">
+      <i class="fas fa-info-circle"></i>
+      الحالة تُحدَّث من إدارة المتجر. اضغط على أي طلب لعرض التفاصيل وتحميل فاتورته المبدئية.
+    </div>`;
+
+  updateOrdersBadge();
 }
 
 // ── Navigation ──

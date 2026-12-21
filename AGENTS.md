@@ -25,6 +25,7 @@ node verification/test_cart_link.mjs
 node verification/test_products_and_prices.mjs
 node verification/test_discount_stock.mjs
 node verification/test_price_parser.mjs
+node verification/test_my_orders.mjs
 ```
 
 Browser tests use Playwright with the system Chromium:
@@ -43,6 +44,9 @@ node verification/test_admin_ui_playwright.mjs
 - `/api/checkout` is a rewrite to `/api/orders?action=checkout`, which runs `lib/checkout.js`. It is the only public order-creation path: it reads prices/stock/delivery cities from Supabase, rejects out-of-stock items, validates coupons server-side, and returns `409 PRICE_CHANGED` with a quote when the browser total is stale. `api/orders.js` no longer allows public POST/PATCH on `orders` or `order_products`.
 - Multi-image products: `products.image` + `products.image_file_id` (primary), `products.additional_images` JSONB array of `{ url, fileId }` (up to 8 total). Admin UI: `p/admin-productsm.html`; storefront gallery: `index.html` product modal.
 - `lib/imagekit.js#findImageKitFileIdByUrl` matches ImageKit files by the tail of the URL path, because the account id (`ik.imagekit.io/<accountId>/...`) is part of the path. A wrong `IMAGEKIT_URL_ENDPOINT` therefore cannot orphan files when an admin removes an image.
+- Order history and invoices read the same rows checkout writes: `GET /api/orders?action=my_orders&userId=USER-…` (list) and `?action=order_invoice&orderId=ZOONA-…&userId=…` (one order). Both are read-only, `no-store`, and scoped by the `user_id` the browser generated at checkout (`lib/my-orders.js`). The old external `orders-9vxn.vercel.app` API is gone.
+- The «طلباتي» window shows the admin's status verbatim (no client-side status invention). Unread orders carry a red `1` badge stored in `localStorage.readOrders`; opening an order turns it green. Lookups are throttled (10 min cache for the nav badge, fresh fetch when the window opens, 5 min poll only while visible) to stay inside the Supabase free tier.
+- `p/invoice.html` renders the official proforma invoice (logo, items, totals, support `0110269224` / `info@zoonasd.com`) and offers a PDF download plus print. The Flutter app wraps the store in an Android WebView where a generated file never saves, so the invoice button navigates to that page instead of saving locally; in a WebView the URL is absolute so the app can open it in the external browser.
 - ImageKit cleanup is best-effort: `api/admin-products.js` deletes removed images after a successful save/delete; `/api/delete-image` is a rewrite to `/api/upload-image?action=delete` and handles unsaved uploads.
 - Never rewrite image URLs to Supabase's `/storage/v1/render/image/` endpoint. Image transformation is a paid add-on, and on the free plan it answers `403 FeatureNotEnabled`, so the browser showed `assets/splash-logo.png` instead of the photo. `getTransformedImageUrl()` in `index.html` and `p/admin-productsm.html` keeps Supabase Storage URLs as-is, rewrites any leftover `/storage/v1/render/image/` URL to the plain object URL (so a stale cached row still shows the photo instead of the logo), and adds `?tr=w-…,q-…` only for ImageKit files; `handleProductImageError()` retries the untouched URL before the logo. `PRODUCTS_CACHE_VERSION` in `index.html` invalidates the localStorage catalog once after such a migration. All product images now live on ImageKit (`ik.imagekit.io/lnvt9u16y7`); the old Supabase objects are kept as a backup but no longer served, so image egress from Supabase is zero.
 

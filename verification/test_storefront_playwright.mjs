@@ -84,11 +84,28 @@ function jsonResponse(body) {
   };
 }
 
-async function newPage(browser, cartItems = []) {
+const USER_ID = 'USER-TESTORDER-9F8E7D';
+
+async function newPage(browser, cartItems = [], orders = [], orderRequests = []) {
   const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
 
   await page.route('**/*', async (route) => {
     const url = route.request().url();
+    if (url.startsWith('http://127.0.0.1:5000/api/orders')) {
+      const parsed = new URL(url);
+      if (parsed.searchParams.get('action') === 'my_orders') {
+        orderRequests.push(url);
+        return route.fulfill(jsonResponse({ success: true, orders }));
+      }
+      if (parsed.searchParams.get('action') === 'order_invoice') {
+        const orderId = parsed.searchParams.get('orderId');
+        const match = orders.find((order) => order.order_id === orderId);
+        return match
+          ? route.fulfill(jsonResponse({ success: true, order: match }))
+          : route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"ORDER_NOT_FOUND"}' });
+      }
+      return route.fulfill(jsonResponse({ success: true, orders: [] }));
+    }
     if (url.startsWith('http://127.0.0.1:5000/api/products')) {
       return route.fulfill(jsonResponse(products));
     }
@@ -114,14 +131,15 @@ async function newPage(browser, cartItems = []) {
     return route.abort();
   });
 
-  await page.addInitScript(({ items, cachedProducts }) => {
+  await page.addInitScript(({ items, cachedProducts, userId }) => {
     localStorage.clear();
+    localStorage.setItem('zoonaUserId', userId);
     localStorage.setItem('cartItems', JSON.stringify(items));
     localStorage.setItem('zoona_products_cache', JSON.stringify({
       products: cachedProducts,
       timestamp: Date.now()
     }));
-  }, { items: cartItems, cachedProducts: products });
+  }, { items: cartItems, cachedProducts: products, userId: USER_ID });
 
   await page.goto(`${BASE}/index.html`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.product-card', { timeout: 15000 });
@@ -348,6 +366,107 @@ try {
   assert.equal(await page.locator('#productModal.show').count(), 0, 'the modal closes before the redirect');
   const buyEvents = await page.evaluate(() => window.__gaEvents.map((e) => e.name));
   assert.equal(buyEvents.includes('add_to_cart'), true);
+
+  // 11) "طلباتي" reads the same orders the checkout created, with the admin status.
+  const ORDERS = [
+    {
+      order_id: 'ZOONA-1766000000001-AAAAA',
+      status: 'new',
+      total_amount: 637000,
+      shipping_cost: 4000,
+      items_total: 633000,
+      city: 'الخرطوم',
+      payment_type: 'cod',
+      created_at: '2026-12-20T09:15:00.000Z',
+      name: 'سارة',
+      phone: '0912345678',
+      address: 'شارع 15',
+      products: [{ product_name: 'شاشة دانسات 32 بوصة', quantity: 1, price: 385000 }]
+    },
+    {
+      order_id: 'ZOONA-1766000000002-BBBBB',
+      status: 'shipped',
+      total_amount: 122000,
+      shipping_cost: 2000,
+      items_total: 120000,
+      city: 'الخرطوم',
+      payment_type: 'cod',
+      created_at: '2026-12-21T08:00:00.000Z',
+      name: 'سارة',
+      phone: '0912345678',
+      address: 'شارع 15',
+      products: [{ product_name: 'باور بانك NST', quantity: 1, price: 120000 }]
+    }
+  ];
+
+  const orderRequests = [];
+  page = await newPage(browser, [], ORDERS, orderRequests);
+  await page.locator('#nav-orders').click();
+  await page.waitForSelector('.order-card', { timeout: 15000 });
+
+  assert.ok(orderRequests.length > 0, 'the window asks the orders API');
+  assert.ok(orderRequests.every((url) => url.includes(`userId=${USER_ID}`)), 'scoped to the stored user id');
+  assert.equal(await page.locator('.order-card').count(), 2);
+
+  const firstOrderCard = page.locator('.order-card').first();
+  assert.match(await firstOrderCard.locator('.order-unread-badge').getAttribute('class'), /is-new/, 'a new order shows a red badge');
+  assert.equal(await firstOrderCard.locator('.order-unread-badge').innerText(), '1');
+  const redColor = await firstOrderCard.locator('.order-unread-badge').evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.equal(redColor, 'rgb(211, 47, 47)', 'brand red');
+
+  // The status comes straight from the database, not from a local timer.
+  assert.equal(await page.locator('.order-card').nth(1).locator('.orders-status-badge').innerText(), 'تم الشحن');
+  assert.equal(await firstOrderCard.locator('.orders-status-badge').innerText(), 'جديد');
+
+  await page.waitForFunction(() => document.getElementById('ordersBadge').textContent === '2', { timeout: 10000 });
+
+  // Opening the order flips the badge colour and reveals the details.
+  await firstOrderCard.locator('.order-card-head').click();
+  // The badge colour animates, so wait for the final value instead of the class.
+  await page.waitForFunction(() => {
+    const badge = document.querySelector('.order-card .order-unread-badge');
+    return badge && getComputedStyle(badge).backgroundColor === 'rgb(46, 125, 50)';
+  }, { timeout: 5000 });
+  const seenColor = await firstOrderCard.locator('.order-unread-badge').evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.notEqual(seenColor, redColor, 'the opened order badge changes colour');
+  assert.equal(seenColor, 'rgb(46, 125, 50)', 'read orders use the calm green');
+  assert.equal(await firstOrderCard.locator('.order-card-details').isVisible(), true);
+  assert.match(await firstOrderCard.locator('.order-card-details').innerText(), /شاشة دانسات/);
+  await page.waitForFunction(() => document.getElementById('ordersBadge').textContent === '1', { timeout: 10000 });
+  assert.equal(await page.locator('#ordersBadge').isVisible(), true, 'the nav badge is visible');
+  assert.equal(await page.locator('#ordersBadge').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(211, 47, 47)');
+
+  const invoiceHref = await firstOrderCard.locator('.order-invoice-btn').getAttribute('href');
+  assert.match(invoiceHref, /\/p\/invoice\.html\?order=ZOONA-1766000000001-AAAAA/);
+
+  // 12) An admin status change shows up on refresh, without a page reload.
+  ORDERS[0].status = 'delivered';
+  await page.locator('.orders-refresh-btn').click();
+  await page.waitForFunction(() => {
+    const badges = [...document.querySelectorAll('.order-card .orders-status-badge')];
+    return badges.some((badge) => badge.textContent.includes('تم التسليم'));
+  }, { timeout: 10000 });
+
+  // 13) The invoice page renders the official proforma with the support contacts.
+  const invoicePage = await newPage(browser, [], ORDERS);
+  await invoicePage.goto(`${BASE}/p/invoice.html?order=ZOONA-1766000000001-AAAAA&uid=${USER_ID}`, { waitUntil: 'domcontentloaded' });
+  await invoicePage.waitForSelector('.sheet-head', { timeout: 15000 });
+  assert.match(await invoicePage.locator('#sheet').innerText(), /فاتورة مبدئية/);
+  assert.match(await invoicePage.locator('#sheet').innerText(), /ZOONA-1766000000001-AAAAA/);
+  assert.match(await invoicePage.locator('#sheet').innerText(), /637,000/);
+  assert.match(await invoicePage.locator('.support').innerText(), /0110269224/);
+  assert.match(await invoicePage.locator('.support').innerText(), /info@zoonasd\.com/);
+  assert.equal(await invoicePage.locator('.brand-logo').getAttribute('src'), '/assets/splash-logo.png');
+  assert.equal(await invoicePage.locator('#downloadBtn').isDisabled(), false);
+  await invoicePage.close();
+
+  // 14) An unknown order shows the support fallback instead of a broken invoice.
+  const missingInvoice = await newPage(browser, [], ORDERS);
+  await missingInvoice.goto(`${BASE}/p/invoice.html?order=ZOONA-9999-XXXXX&uid=${USER_ID}`, { waitUntil: 'domcontentloaded' });
+  await missingInvoice.waitForFunction(() => document.getElementById('sheet').textContent.includes('لم نعثر'), { timeout: 15000 });
+  assert.equal(await missingInvoice.locator('#downloadBtn').isDisabled(), true);
+  await missingInvoice.close();
+  await page.close();
 
   console.log('storefront Playwright tests passed');
 } finally {

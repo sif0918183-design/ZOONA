@@ -71,9 +71,13 @@ try {
     checkoutResponses = [],
     path = '/p/e.html',
     initialCart = [{ id: 1, name: 'منتج تجريبي', price: 100, quantity: 1, image: 'https://ik.imagekit.io/zoona/1.jpg' }],
-    cartLinkResponse = { valid: true, items: [{ id: 1, quantity: 3 }], source: 'claude' }
+    cartLinkResponse = { valid: true, items: [{ id: 1, quantity: 3 }], source: 'claude' },
+    userAgent = null
   }) {
-    const page = await browser.newPage({ viewport: { width: 420, height: 1000 } });
+    const page = await browser.newPage({
+      viewport: { width: 420, height: 1000 },
+      ...(userAgent ? { userAgent } : {})
+    });
     let checkoutCall = 0;
     const checkoutBodies = [];
     await page.route('**/*', async (route) => {
@@ -137,6 +141,34 @@ try {
   await page.waitForFunction(() => document.getElementById('successMsg').textContent.includes('تم إرسال طلبك بنجاح'), { timeout: 15000 });
   const pdfData = await page.locator('#downloadPDF').getAttribute('data-order');
   assert.equal(JSON.parse(pdfData).total, 170);
+  await page.close();
+
+  // 2b) The invoice button opens the proforma page instead of saving a file,
+  // which is what makes the download work inside the Flutter WebView.
+  page = await newCheckoutPage({ price: 150, checkoutResponses: [{ status: 200, body: successQuote(170) }] });
+  await page.waitForSelector('#checkoutPriceNotice', { state: 'visible', timeout: 15000 });
+  assert.match(await page.locator('#downloadPDF').innerText(), /تحميل الفاتورة المبدئية/);
+  assert.match(await page.locator('.proforma-note').innerText(), /فاتورة مبدئية رسمية/);
+  await fillForm(page);
+  await page.locator('#submitBtn').click();
+  await page.waitForFunction(() => document.getElementById('successMsg').textContent.includes('تم إرسال طلبك بنجاح'), { timeout: 15000 });
+
+  const invoiceTabPromise = page.context().waitForEvent('page', { timeout: 10000 });
+  await page.evaluate(() => document.getElementById('downloadPDF').click());
+  const invoiceTab = await invoiceTabPromise;
+  await invoiceTab.waitForLoadState('domcontentloaded').catch(() => {});
+  assert.match(invoiceTab.url(), /\/p\/invoice\.html\?order=ZOONA-TEST-1&uid=/);
+  await invoiceTab.close();
+  await page.close();
+
+  // 2c) Inside the Android WebView the invoice must be an absolute URL so the
+  // app can hand it to the external browser.
+  const webviewUA = 'Mozilla/5.0 (Linux; Android 13; SM-A135F; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36';
+  page = await newCheckoutPage({ price: 150, checkoutResponses: [{ status: 200, body: successQuote(170) }], userAgent: webviewUA });
+  await page.waitForSelector('#checkoutPriceNotice', { state: 'visible', timeout: 15000 });
+  assert.equal(await page.evaluate(() => isEmbeddedApp()), true, 'the WebView is detected');
+  const webviewInvoiceUrl = await page.evaluate(() => invoicePageUrl('ZOONA-TEST-1'));
+  assert.match(webviewInvoiceUrl, new RegExp(`^${BASE}/p/invoice\\.html\\?order=ZOONA-TEST-1&uid=USER-`), 'absolute URL for the external browser');
   await page.close();
 
   // 3) Out-of-stock items block the submit button.
