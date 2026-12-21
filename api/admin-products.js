@@ -310,6 +310,8 @@ export default async function handler(req, res) {
             const covered = new Set(groq.matches.map((match) => match.id));
             matches = [...groq.matches, ...local.matches.filter((match) => !covered.has(match.id))];
             engine = 'groq';
+          } else {
+            console.warn(`[Admin-Products] Groq (${groq.model}) returned no matches; using the local parser.`);
           }
         } catch (error) {
           console.error('[Admin-Products] Groq price parsing failed:', error.message);

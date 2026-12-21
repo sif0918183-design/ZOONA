@@ -88,6 +88,32 @@ const groqResult = await matchPricesWithGroq({
 assert.deepEqual(groqResult.matches.map((match) => match.id), [115, 21], 'unknown ids are dropped');
 assert.equal(groqResult.matches[1].price, 240000, 'string prices are coerced to numbers');
 
+// The model is configurable from the environment, and the request carries it.
+let sentModel = null;
+await matchPricesWithGroq({
+  text: 'شاشة دانسات 32 بوصة السعر 1480 الف',
+  products,
+  apiKey: 'test',
+  model: 'openai/gpt-oss-120b',
+  fetchImpl: async (url, options) => {
+    sentModel = JSON.parse(options.body).model;
+    return groqResponse(JSON.stringify({ matches: [], unmatched: [] }));
+  }
+});
+assert.equal(sentModel, 'openai/gpt-oss-120b', 'the caller can pick the Groq model');
+
+let defaultModel = null;
+await matchPricesWithGroq({
+  text: 'شاشة دانسات 32 بوصة السعر 1480 الف',
+  products,
+  apiKey: 'test',
+  fetchImpl: async (url, options) => {
+    defaultModel = JSON.parse(options.body).model;
+    return groqResponse(JSON.stringify({ matches: [], unmatched: [] }));
+  }
+});
+assert.equal(defaultModel, process.env.GROQ_MODEL || 'llama-3.3-70b-versatile');
+
 await assert.rejects(
   () => matchPricesWithGroq({ text: 'x', products, apiKey: 'test', fetchImpl: async () => ({ ok: false, status: 429, text: async () => 'rate limited' }) }),
   /GROQ_HTTP_429/

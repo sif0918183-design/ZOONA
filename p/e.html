@@ -16,7 +16,7 @@
     
     <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="/p/invoice-render.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -1172,7 +1172,7 @@
         <div class="order-id" id="orderId"></div>
         
         <button id="downloadPDF">
-            <i class="fas fa-file-invoice"></i> تحميل الفاتورة المبدئية
+            <i class="fas fa-file-invoice"></i> الفاتورة المبدئية
         </button>
 
         <a href="https://zoonasd.com" id="backToHomeBtn">
@@ -1185,35 +1185,6 @@
         <div class="error-message" id="errorMsg"></div>
     </div>
     
-    <div id="pdfTemplate" class="pdf-template">
-        <div class="pdf-header">
-            <h1>طلب جديد - Zoona mall</h1>
-            <div class="date" id="pdfDate"></div>
-            <div class="date" id="pdfOrderId"></div>
-        </div>
-        
-        <div class="pdf-details">
-            <div><span class="pdf-label">معرف المستخدم:</span> <span id="pdfUserId"></span></div>
-            <div><span class="pdf-label">الاسم الكامل:</span> <span id="pdfName"></span></div>
-            <div><span class="pdf-label">رقم الهاتف:</span> <span id="pdfPhone"></span></div>
-            <div><span class="pdf-label">رقم إضافي:</span> <span id="pdfPhone2"></span></div>
-            <div><span class="pdf-label">عنوان التوصيل:</span> <span id="pdfAddress"></span></div>
-            <div><span class="pdf-label">نوع الدفع:</span> <span id="pdfPaymentType"></span></div>
-        </div>
-        
-        <div class="pdf-products" id="pdfProductsList"></div>
-        
-        <div class="pdf-details">
-            <div id="pdfOriginalTotalRow" style="display:none;"><span class="pdf-label">السعر قبل الخصم:</span> <span id="pdfOriginalTotal"></span></div>
-            <div id="pdfDiscountRow" style="display:none;"><span class="pdf-label">قيمة الخصم:</span> <span id="pdfDiscount"></span></div>
-            <div><span class="pdf-label">المجموع الكلي:</span> <span id="pdfTotal"></span></div>
-        </div>
-        
-        <div class="pdf-footer">
-            شكراً لثقتكم بنا - للاستفسار يرجى الاتصال بفريق الدعم
-        </div>
-    </div>
-
     <div class="map-overlay" id="mapOverlay">
         <div class="map-container">
             <div id="locationMap"></div>
@@ -2398,49 +2369,6 @@
             return `ORDER-${timestamp}-${random}`.toUpperCase();
         }
 
-        // The Flutter app wraps this page in an Android WebView, where a generated
-        // PDF never reaches the downloads folder. There the invoice is handed to the
-        // external browser, which the app opens for external links.
-        function isEmbeddedApp() {
-            const ua = navigator.userAgent || '';
-            return /\bwv\b/.test(ua)
-                || /Android.*Version\/[\d.]+.*Chrome/.test(ua)
-                || /FBAN|FBAV|Instagram|Line\//.test(ua)
-                || Boolean(window.ReactNativeWebView)
-                || Boolean(window.FlutterBridge);
-        }
-
-        function invoicePageUrl(orderId) {
-            const params = new URLSearchParams({
-                order: orderId || '',
-                uid: localStorage.getItem('zoonaUserId') || ''
-            });
-            const relative = `/p/invoice.html?${params.toString()}`;
-            if (!isEmbeddedApp()) return relative;
-            // The app only opens links whose host differs from the store's own host in
-            // the system browser, so the invoice goes through www (which redirects back).
-            return `https://www.zoonasd.com${relative}`;
-        }
-
-        function openInvoicePage(orderId) {
-            const url = invoicePageUrl(orderId);
-            let opened = null;
-            try {
-                opened = window.open(url, '_blank');
-            } catch (error) {
-                console.warn('تعذر فتح نافذة جديدة:', error);
-            }
-            if (!opened) {
-                window.location.href = url;
-                return true;
-            }
-            if (isEmbeddedApp()) {
-                const note = document.getElementById('successMsg');
-                if (note) note.textContent = '🧾 تم فتح الفاتورة في المتصفح، يمكنك تحميلها من هناك.';
-            }
-            return true;
-        }
-        
         function getFormattedDate() {
             const now = new Date();
             const options = { 
@@ -2489,99 +2417,25 @@
             return null;
         }
         
-        // ========== دوال PDF ==========
+        // ========== الفاتورة ==========
+        // The shared renderer draws the invoice on a canvas and offers «فتح صورة» or
+        // «تنزيل PDF» in place, so no page is opened and the image works in the app.
         function setupPDFDownload() {
             const downloadBtn = document.getElementById('downloadPDF');
-            downloadBtn.addEventListener('click', async () => {
-                let orderData;
-                if (downloadBtn.hasAttribute('data-order')) {
-                    orderData = JSON.parse(downloadBtn.getAttribute('data-order'));
-                } else {
-                    document.getElementById('errorMsg').textContent = "لا توجد بيانات طلب متاحة لإنشاء الفاتورة.";
+            downloadBtn.addEventListener('click', () => {
+                if (!downloadBtn.hasAttribute('data-order')) {
+                    document.getElementById('errorMsg').textContent = 'لا توجد بيانات طلب متاحة لإنشاء الفاتورة.';
                     return;
                 }
-
-                // The invoice page is the official proforma and survives the app WebView,
-                // which cannot save a file generated inside it.
-                if (openInvoicePage(orderData.orderId)) return;
-                
-                const setPdfContent = (id, value) => {
-                    const element = document.getElementById(id);
-                    if (element) element.textContent = value;
-                };
-                
-                setPdfContent('pdfUserId', orderData.userId || '');
-                setPdfContent('pdfName', orderData.name || '');
-                setPdfContent('pdfPhone', orderData.phone || '');
-                setPdfContent('pdfPhone2', orderData.phone2 || 'غير متوفر');
-                setPdfContent('pdfAddress', orderData.address || '');
-                setPdfContent('pdfPaymentType', orderData.paymentType || (orderData.cityType === 'cod' ? 'دفع عند الاستلام' : 'دفع مقدم'));
-
-                if (orderData.couponCode || orderData.discountAmount > 0) {
-                    const origRow = document.getElementById('pdfOriginalTotalRow');
-                    const discRow = document.getElementById('pdfDiscountRow');
-                    if (origRow) origRow.style.display = 'flex';
-                    if (discRow) discRow.style.display = 'flex';
-                    setPdfContent('pdfOriginalTotal', `${(orderData.originalTotal || (orderData.total + orderData.discountAmount)).toLocaleString()} SDG`);
-                    setPdfContent('pdfDiscount', `${(orderData.discountAmount || 0).toLocaleString()} SDG (كوبون: ${orderData.couponCode || ''})`);
-                    setPdfContent('pdfTotal', `${orderData.total.toLocaleString()} SDG (بعد الخصم)`);
-                } else {
-                    const origRow = document.getElementById('pdfOriginalTotalRow');
-                    const discRow = document.getElementById('pdfDiscountRow');
-                    if (origRow) origRow.style.display = 'none';
-                    if (discRow) discRow.style.display = 'none';
-                    setPdfContent('pdfTotal', `${orderData.total.toLocaleString()} SDG`);
+                const orderData = JSON.parse(downloadBtn.getAttribute('data-order'));
+                if (!window.ZoonaInvoice) {
+                    document.getElementById('errorMsg').textContent = 'تعذر تجهيز الفاتورة، حدّث الصفحة وحاول مرة أخرى.';
+                    return;
                 }
-
-                setPdfContent('pdfDate', getFormattedDate());
-                setPdfContent('pdfOrderId', `رقم الطلب: ${orderData.orderId || ''}`);
-                
-                const pdfProductsList = document.getElementById('pdfProductsList');
-                pdfProductsList.innerHTML = '<div style="margin: 15px 0; font-weight: bold;">المنتجات المطلوبة:</div>';
-                
-                orderData.products.forEach(item => {
-                    const productElement = document.createElement('div');
-                    productElement.className = 'pdf-product-item';
-                    productElement.innerHTML = `
-                        <span>${item.name} (${item.quantity}) - مستودع ${item.warehouse}</span>
-                        <span>${(item.price * item.quantity).toLocaleString()} SDG</span>
-                    `;
-                    pdfProductsList.appendChild(productElement);
-                });
-                
-                const template = document.getElementById('pdfTemplate');
-                
-                try {
-                    downloadBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري إنشاء PDF...';
-                    downloadBtn.disabled = true;
-                    
-                    const canvas = await html2canvas(template, {
-                        scale: 2,
-                        useCORS: true,
-                        logging: false,
-                        backgroundColor: '#ffffff'
-                    });
-                    
-                    const imgData = canvas.toDataURL('image/jpeg', 1.0);
-                    const { jsPDF } = window.jspdf;
-                    const doc = new jsPDF('p', 'mm', 'a4');
-                    const pageWidth = doc.internal.pageSize.getWidth();
-                    const pageHeight = doc.internal.pageSize.getHeight();
-                    
-                    doc.addImage(imgData, 'JPEG', 0, 0, pageWidth, pageHeight);
-                    doc.save(`Zoona-mall_Order_${orderData.orderId || ''}.pdf`);
-                    
-                    downloadBtn.innerHTML = '<i class="fas fa-download"></i> تحميل نسخة PDF من الطلب';
-                    downloadBtn.disabled = false;
-                } catch (error) {
-                    console.error('❌ خطأ في إنشاء PDF:', error);
-                    document.getElementById('errorMsg').textContent = 'حدث خطأ أثناء إنشاء PDF. يرجى المحاولة مرة أخرى.';
-                    downloadBtn.innerHTML = '<i class="fas fa-download"></i> تحميل نسخة PDF من الطلب';
-                    downloadBtn.disabled = false;
-                }
+                window.ZoonaInvoice.open(orderData);
             });
         }
-        
+
         function saveUserInfo() {
             const userInfo = {
                 name: document.getElementById('name').value,

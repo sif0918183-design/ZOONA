@@ -104,6 +104,10 @@ try {
       if (url.startsWith('https://ik.imagekit.io/')) {
         return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
       }
+      if (url.startsWith('https://cdnjs.cloudflare.com/') || url.startsWith('https://fonts.')) {
+        // jsPDF for the invoice PDF; the rest stays offline.
+        return route.continue();
+      }
       return route.abort();
     });
 
@@ -143,33 +147,54 @@ try {
   assert.equal(JSON.parse(pdfData).total, 170);
   await page.close();
 
-  // 2b) The invoice button opens the proforma page instead of saving a file,
-  // which is what makes the download work inside the Flutter WebView.
+  // 2b) The invoice button offers «فتح صورة» or «تنزيل PDF» in place, with no page.
   page = await newCheckoutPage({ price: 150, checkoutResponses: [{ status: 200, body: successQuote(170) }] });
   await page.waitForSelector('#checkoutPriceNotice', { state: 'visible', timeout: 15000 });
-  assert.match(await page.locator('#downloadPDF').innerText(), /تحميل الفاتورة المبدئية/);
+  assert.match(await page.locator('#downloadPDF').innerText(), /الفاتورة المبدئية/);
   assert.match(await page.locator('.proforma-note').innerText(), /فاتورة مبدئية رسمية/);
   await fillForm(page);
   await page.locator('#submitBtn').click();
   await page.waitForFunction(() => document.getElementById('successMsg').textContent.includes('تم إرسال طلبك بنجاح'), { timeout: 15000 });
 
-  const invoiceTabPromise = page.context().waitForEvent('page', { timeout: 10000 });
   await page.evaluate(() => document.getElementById('downloadPDF').click());
-  const invoiceTab = await invoiceTabPromise;
-  await invoiceTab.waitForLoadState('domcontentloaded').catch(() => {});
-  assert.match(invoiceTab.url(), /\/p\/invoice\.html\?order=ZOONA-TEST-1&uid=/);
-  await invoiceTab.close();
+  await page.waitForSelector('.zi-sheet-modal', { timeout: 10000 });
+  assert.match(await page.locator('.zi-sheet-modal').innerText(), /فتح صورة/);
+  assert.match(await page.locator('.zi-sheet-modal').innerText(), /تنزيل PDF/);
+
+  // صورة: one full-size picture the customer can screenshot.
+  await page.locator('.zi-sheet-modal [data-choice="image"]').click();
+  await page.waitForSelector('.zi-viewer img', { timeout: 15000 });
+  const shot = await page.locator('.zi-viewer img').evaluate((img) => ({
+    width: img.naturalWidth,
+    height: img.naturalHeight
+  }));
+  assert.ok(shot.width > 1000 && shot.height > 600, 'the invoice image is drawn');
+  await page.locator('.zi-viewer .zi-close').click();
+  await page.waitForSelector('.zi-overlay', { state: 'detached', timeout: 5000 });
+
+  // PDF: a direct download, no window is opened.
+  await page.evaluate(() => document.getElementById('downloadPDF').click());
+  await page.waitForSelector('.zi-sheet-modal', { timeout: 10000 });
+  const downloadPromise = page.waitForEvent('download', { timeout: 30000 });
+  await page.locator('.zi-sheet-modal [data-choice="pdf"]').click();
+  const download = await downloadPromise;
+  assert.equal(download.suggestedFilename(), 'ZOONA-TEST-1.pdf');
   await page.close();
 
-  // 2c) Inside the Android WebView the invoice must be an absolute URL so the
-  // app can hand it to the external browser.
+  // 2c) Inside the Android WebView the image option still works (the PDF cannot be
+  // saved there, which is why the picture exists).
   const webviewUA = 'Mozilla/5.0 (Linux; Android 13; SM-A135F; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36';
   page = await newCheckoutPage({ price: 150, checkoutResponses: [{ status: 200, body: successQuote(170) }], userAgent: webviewUA });
   await page.waitForSelector('#checkoutPriceNotice', { state: 'visible', timeout: 15000 });
-  assert.equal(await page.evaluate(() => isEmbeddedApp()), true, 'the WebView is detected');
-  const webviewInvoiceUrl = await page.evaluate(() => invoicePageUrl('ZOONA-TEST-1'));
-  // A different host is what makes the app open the link in the system browser.
-  assert.match(webviewInvoiceUrl, /^https:\/\/www\.zoonasd\.com\/p\/invoice\.html\?order=ZOONA-TEST-1&uid=USER-/, 'external host for the system browser');
+  await fillForm(page);
+  await page.locator('#submitBtn').click();
+  await page.waitForFunction(() => document.getElementById('successMsg').textContent.includes('تم إرسال طلبك بنجاح'), { timeout: 15000 });
+  await page.evaluate(() => document.getElementById('downloadPDF').click());
+  await page.waitForSelector('.zi-sheet-modal', { timeout: 10000 });
+  await page.locator('.zi-sheet-modal [data-choice="image"]').click();
+  await page.waitForSelector('.zi-viewer img', { timeout: 15000 });
+  assert.ok(await page.locator('.zi-viewer img').evaluate((img) => img.naturalWidth > 1000));
+  await page.locator('.zi-viewer .zi-close').click();
   await page.close();
 
   // 3) Out-of-stock items block the submit button.

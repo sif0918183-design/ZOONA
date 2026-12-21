@@ -3,6 +3,7 @@
 <head>
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-72BVNRWMWS"></script>
+<script src="/p/invoice-render.js"></script>
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
@@ -600,7 +601,7 @@ html, body {
 .order-detail-row { display:flex; justify-content:space-between; gap:10px; font-size:12px; padding:4px 0; }
 .order-detail-row span:first-child { color:#78909c; flex:0 0 auto; }
 .order-detail-row span:last-child { color:#263238; font-weight:700; text-align:left; }
-.order-invoice-btn { display:flex; align-items:center; justify-content:center; gap:6px; margin-top:10px; background:#f1f8e9; color:#2e7d32; border:1px solid #c5e1a5; padding:10px; border-radius:10px; font-size:12px; font-weight:800; text-decoration:none; }
+.order-invoice-btn { display:flex; align-items:center; justify-content:center; gap:6px; margin-top:10px; background:#f1f8e9; color:#2e7d32; border:1px solid #c5e1a5; padding:10px; border-radius:10px; font-family:var(--font); font-size:12px; font-weight:800; text-decoration:none; width:100%; cursor:pointer; }
 .order-invoice-btn:hover { background:#e8f5e9; }
 .orders-foot-note { margin-top:12px; font-size:11px; color:#78909c; display:flex; gap:6px; align-items:flex-start; line-height:1.6; }
 .orders-foot-note i { color:#90a4ae; margin-top:2px; }
@@ -3127,47 +3128,28 @@ function formatMoney(value) {
   return `${(Number(value) || 0).toLocaleString()} SDG`;
 }
 
-function invoiceUrl(orderId) {
-  const params = new URLSearchParams({ order: orderId, uid: getUserId() || '' });
-  return `/p/invoice.html?${params.toString()}`;
-}
-
-// The Flutter app only hands links to the system browser when the host differs from
-// the store's own host, so the invoice goes through www (which redirects back here).
-const EXTERNAL_SITE_ORIGIN = 'https://www.zoonasd.com';
-
-function externalInvoiceUrl(orderId) {
-  const params = new URLSearchParams({ order: orderId, uid: getUserId() || '' });
-  return `${EXTERNAL_SITE_ORIGIN}/p/invoice.html?${params.toString()}`;
-}
-
-// Android WebView (the Flutter app) cannot save a generated file, so the invoice
-// always opens as a page that the app hands over to the external browser.
-function isEmbeddedApp() {
-  const ua = navigator.userAgent || '';
-  return /\bwv\b/.test(ua)
-    || /Android.*Version\/[\d.]+.*Chrome/.test(ua)
-    || /FBAN|FBAV|Instagram|Line\//.test(ua)
-    || Boolean(window.ReactNativeWebView)
-    || Boolean(window.FlutterBridge);
-}
-
-function openInvoicePage(orderId) {
-  const url = isEmbeddedApp() ? externalInvoiceUrl(orderId) : invoiceUrl(orderId);
-  const opened = window.open(url, '_blank');
-  if (!opened) {
-    window.location.href = url;
+// The invoice is drawn in place: «فتح صورة» or «تنزيل PDF», with no page to open.
+function openOrderInvoice(orderId) {
+  const order = findOrderById(orderId);
+  if (!order) {
+    showToast('تعذر العثور على بيانات الطلب، حدّث القائمة وحاول مرة أخرى');
     return;
   }
-  if (isEmbeddedApp()) {
-    showToast('🧾 سيتم فتح الفاتورة في المتصفح لتحميلها');
+  if (!window.ZoonaInvoice) {
+    showToast('تعذر تجهيز الفاتورة، حدّث الصفحة وحاول مرة أخرى');
+    return;
   }
+  window.ZoonaInvoice.open(order);
 }
 
-function openInvoiceLink(event, orderId) {
-  if (event) event.preventDefault();
-  openInvoicePage(orderId);
-  return false;
+function findOrderById(orderId) {
+  const id = String(orderId);
+  const sources = [lastLoadedOrders, readCachedOrders()];
+  for (const list of sources) {
+    const match = (Array.isArray(list) ? list : []).find((order) => String(order.order_id) === id);
+    if (match) return match;
+  }
+  return null;
 }
 
 // Supabase runs on the free plan, so the badge reads a short-lived local copy
@@ -3178,6 +3160,8 @@ const ORDERS_CACHE_TTL = 10 * 60 * 1000;
 // and must not resurface as phantom orders.
 const ORDERS_CACHE_KEY = 'userOrdersV2';
 const ORDERS_CACHE_STAMP = 'userOrdersV2LastUpdate';
+
+let lastLoadedOrders = [];
 
 function readCachedOrders() {
   try {
@@ -3208,6 +3192,7 @@ async function fetchUserOrders({ force = false } = {}) {
     const orders = Array.isArray(result.orders) ? result.orders : [];
     localStorage.setItem(ORDERS_CACHE_KEY, JSON.stringify(orders));
     localStorage.setItem(ORDERS_CACHE_STAMP, Date.now().toString());
+    lastLoadedOrders = orders;
     return orders;
   } catch (error) {
     // A rejected request (400) means the cached list is not ours to show either.
@@ -3259,9 +3244,9 @@ function orderCardHtml(order) {
         <div class="order-detail-row"><span>التوصيل</span><span>${cities} · ${formatMoney(order.shipping_cost)}</span></div>
         <div class="order-detail-row"><span>طريقة الدفع</span><span>${paymentText}</span></div>
         <div class="order-detail-row"><span>حالة الطلب</span><span>${getStatusText(status)}</span></div>
-        <a class="order-invoice-btn" href="${invoiceUrl(orderId)}" onclick="return openInvoiceLink(event, '${orderId}')">
-          <i class="fas fa-file-invoice"></i> تحميل الفاتورة المبدئية
-        </a>
+        <button type="button" class="order-invoice-btn" onclick="openOrderInvoice('${orderId}')">
+          <i class="fas fa-file-invoice"></i> الفاتورة المبدئية
+        </button>
       </div>
     </article>
   `;

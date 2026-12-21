@@ -440,8 +440,22 @@ try {
   assert.equal(await page.locator('#ordersBadge').isVisible(), true, 'the nav badge is visible');
   assert.equal(await page.locator('#ordersBadge').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(211, 47, 47)');
 
-  const invoiceHref = await firstOrderCard.locator('.order-invoice-btn').getAttribute('href');
-  assert.match(invoiceHref, /\/p\/invoice\.html\?order=ZOONA-1766000000001-AAAAA/);
+  // 12b) The invoice opens in place with two choices: صورة or PDF.
+  await firstOrderCard.locator('.order-invoice-btn').click();
+  await page.waitForSelector('.zi-sheet-modal', { timeout: 10000 });
+  assert.match(await page.locator('.zi-sheet-modal').innerText(), /فتح صورة/);
+  assert.match(await page.locator('.zi-sheet-modal').innerText(), /تنزيل PDF/);
+  await page.locator('.zi-sheet-modal [data-choice="image"]').click();
+  await page.waitForSelector('.zi-viewer img', { timeout: 15000 });
+  const invoiceImage = await page.locator('.zi-viewer img').evaluate((img) => ({
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+    complete: img.complete
+  }));
+  assert.equal(invoiceImage.complete, true);
+  assert.ok(invoiceImage.width > 1000, `invoice image is drawn (${invoiceImage.width}px)`);
+  assert.ok(invoiceImage.height > 600);
+  await page.locator('.zi-viewer .zi-close').click();
 
   // 12) An admin status change shows up on refresh, without a page reload.
   ORDERS[0].status = 'delivered';
@@ -451,32 +465,31 @@ try {
     return badges.some((badge) => badge.textContent.includes('تم التسليم'));
   }, { timeout: 10000 });
 
-  // 13) The invoice page renders the official proforma with the support contacts.
+  // 13) The standalone page draws the same invoice and enables both buttons.
   const invoicePage = await newPage(browser, [], ORDERS);
   await invoicePage.goto(`${BASE}/p/invoice.html?order=ZOONA-1766000000001-AAAAA&uid=${USER_ID}`, { waitUntil: 'domcontentloaded' });
-  await invoicePage.waitForSelector('.sheet-head', { timeout: 15000 });
-  assert.match(await invoicePage.locator('#sheet').innerText(), /فاتورة مبدئية/);
-  assert.match(await invoicePage.locator('#sheet').innerText(), /ZOONA-1766000000001-AAAAA/);
-  assert.match(await invoicePage.locator('#sheet').innerText(), /637,000/);
-  assert.match(await invoicePage.locator('.support').innerText(), /0110269224/);
-  assert.match(await invoicePage.locator('.support').innerText(), /info@zoonasd\.com/);
-  assert.equal(await invoicePage.locator('.brand-logo').getAttribute('src'), '/assets/splash-logo.png');
-  assert.equal(await invoicePage.locator('#downloadBtn').isDisabled(), false);
+  await invoicePage.waitForSelector('.host img.zi-inline', { timeout: 15000 });
+  assert.equal(await invoicePage.locator('#imageBtn').isDisabled(), false);
+  assert.equal(await invoicePage.locator('#pdfBtn').isDisabled(), false);
+  assert.ok(await invoicePage.locator('.host img.zi-inline').evaluate((img) => img.naturalWidth > 1000));
+  await invoicePage.locator('#imageBtn').click();
+  await invoicePage.waitForSelector('.zi-viewer img', { timeout: 15000 });
+  await invoicePage.locator('.zi-viewer .zi-close').click();
   await invoicePage.close();
 
   // 13b) The invoice still opens without the user id, as it does in the system browser.
   const anonymousInvoice = await newPage(browser, [], ORDERS);
   await anonymousInvoice.goto(`${BASE}/p/invoice.html?order=ZOONA-1766000000001-AAAAA`, { waitUntil: 'domcontentloaded' });
-  await anonymousInvoice.waitForSelector('.sheet-head', { timeout: 15000 });
-  assert.match(await anonymousInvoice.locator('#sheet').innerText(), /ZOONA-1766000000001-AAAAA/);
-  assert.equal(await anonymousInvoice.locator('#embedBanner').isVisible(), false, 'no app banner in a browser');
+  await anonymousInvoice.waitForSelector('.host img.zi-inline', { timeout: 15000 });
+  assert.equal(await anonymousInvoice.locator('#pdfBtn').isDisabled(), false);
   await anonymousInvoice.close();
 
   // 14) An unknown order shows the support fallback instead of a broken invoice.
   const missingInvoice = await newPage(browser, [], ORDERS);
   await missingInvoice.goto(`${BASE}/p/invoice.html?order=ZOONA-9999-XXXXX&uid=${USER_ID}`, { waitUntil: 'domcontentloaded' });
-  await missingInvoice.waitForFunction(() => document.getElementById('sheet').textContent.includes('لم نعثر'), { timeout: 15000 });
-  assert.equal(await missingInvoice.locator('#downloadBtn').isDisabled(), true);
+  await missingInvoice.waitForFunction(() => document.querySelector('.state') && document.querySelector('.state').textContent.includes('لم نعثر'), { timeout: 15000 });
+  assert.equal(await missingInvoice.locator('#pdfBtn').isDisabled(), true);
+  assert.equal(await missingInvoice.locator('.retry-btn').count(), 1);
   await missingInvoice.close();
   await page.close();
 
