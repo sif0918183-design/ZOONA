@@ -505,7 +505,7 @@
     const logo = await loadImage('/assets/splash-logo.png');
     const width = 460, pad = 22, right = width - pad, contentW = width - pad * 2, gap = 12;
     const colW = (contentW - gap) / 2, leftX = pad, rightX = pad + colW + gap;
-    const estimated = 420 + data.products.length * 90;
+    const estimated = 650 + data.products.length * 90;
     const scratch = document.createElement('canvas');
     scratch.width = Math.round(width * scale); scratch.height = Math.round(estimated * scale);
     const ctx = scratch.getContext('2d'); ctx.scale(scale, scale); ctx.textBaseline = 'alphabetic';
@@ -532,6 +532,7 @@
     ctx.fillStyle = '#f1f3f6'; roundRect(ctx, pad, y, contentW, 34, 9); ctx.fill(); ctx.textAlign = 'right'; ctx.fillStyle = '#526170'; ctx.font = font(12, 900); ctx.fillText('المنتجات', right - 12, y + 22); ctx.textAlign = 'left'; ctx.fillText('الكمية / الإجمالي', pad + 12, y + 22); y += 34;
     if (!data.products.length) { ctx.textAlign = 'center'; ctx.fillStyle = MUTED; ctx.font = font(13, 500); ctx.fillText('لا توجد منتجات مسجلة', width / 2, y + 30); y += 48; }
     data.products.forEach((item) => {
+      ctx.font = font(14, 800);
       const rowTop = y, lines = wrapText(ctx, item.name, colW - 24, 2), rowH = Math.max(56, lines.length * 19 + 26);
       ctx.textAlign = 'right'; ctx.fillStyle = INK; ctx.font = font(14, 800); lines.forEach((line, i) => ctx.fillText(line, right - 10, rowTop + 22 + i * 19));
       ctx.textAlign = 'left'; ctx.fillStyle = MUTED; ctx.font = font(11.5, 600); ctx.fillText('× ' + num(item.quantity), pad + 12, rowTop + 22);
