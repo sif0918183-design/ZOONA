@@ -131,14 +131,15 @@
     });
   }
 
-  async function drawSheet(order, scale) {
+  async function drawA4Sheet(order, scale) {
     const data = normalize(order);
     if (document.fonts && document.fonts.ready) {
       await document.fonts.ready.catch(() => {});
     }
     const logo = await loadImage('/assets/splash-logo.png');
 
-    const maxHeight = Math.max(1400, 620 + data.products.length * 96);
+    const pageHeight = Math.round((W * 297) / 210);
+    const maxHeight = Math.max(pageHeight + 200, 760 + data.products.length * 96);
     const scratch = document.createElement('canvas');
     scratch.width = Math.round(W * scale);
     scratch.height = Math.round(maxHeight * scale);
@@ -424,8 +425,35 @@
     });
     y += noteH + 18;
 
+    // ── signature ─────────────────────────────────────────────────────────
+    const signH = 88;
+    ctx.fillStyle = '#ffffff';
+    roundRect(ctx, tableX, y, tableW, signH, 12);
+    ctx.fill();
+    ctx.strokeStyle = LINE;
+    ctx.stroke();
+
+    ctx.fillStyle = MUTED;
+    ctx.font = font(12, 700);
+    ctx.textAlign = 'right';
+    ctx.fillText('توقيع المستلم / الختم', tableRight - 16, y + 24);
+    ctx.fillStyle = INK;
+    ctx.font = font(11.5, 400);
+    ctx.textAlign = 'left';
+    ctx.fillText('تاريخ الاستلام:', tableX + 16, y + 24);
+
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = '#c8d2db';
+    ctx.beginPath();
+    ctx.moveTo(tableX + 16, y + 62);
+    ctx.lineTo(tableRight - 16, y + 62);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    y += signH + 18;
+
     // ── footer ────────────────────────────────────────────────────────────
     const footerH = 62;
+    if (y + footerH < pageHeight) y = pageHeight - footerH;
     ctx.fillStyle = '#fafbfc';
     ctx.fillRect(0, y, W, footerH);
     ctx.strokeStyle = LINE;
@@ -467,6 +495,351 @@
     return output;
   }
 
+  /**
+   * Phone sheet: a narrow page with bigger type, stacked cards and a signature
+   * block, so the invoice fills a phone screen instead of shrinking A4 text.
+   */
+  async function drawMobileSheet(order, scale) {
+    const data = normalize(order);
+    if (document.fonts && document.fonts.ready) {
+      await document.fonts.ready.catch(() => {});
+    }
+    const logo = await loadImage('/assets/splash-logo.png');
+
+    const width = 460;
+    const pad = 24;
+    const contentW = width - pad * 2;
+    const right = width - pad;
+    const minHeight = 980;
+    const maxHeight = Math.max(minHeight + 260, 1400 + data.products.length * 150);
+
+    const scratch = document.createElement('canvas');
+    scratch.width = Math.round(width * scale);
+    scratch.height = Math.round(maxHeight * scale);
+    const ctx = scratch.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, maxHeight);
+
+    let y = 0;
+
+    // ── header ────────────────────────────────────────────────────────────
+    const logoSize = 52;
+    const logoX = right - logoSize;
+    if (logo) {
+      ctx.save();
+      roundRect(ctx, logoX, 22, logoSize, logoSize, 14);
+      ctx.clip();
+      ctx.drawImage(logo, logoX, 22, logoSize, logoSize);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = RED;
+      roundRect(ctx, logoX, 22, logoSize, logoSize, 14);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = font(24, 900);
+      ctx.textAlign = 'center';
+      ctx.fillText('Z', logoX + logoSize / 2, 22 + logoSize / 2 + 8);
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = RED;
+    ctx.font = font(25, 900);
+    ctx.fillText('ZOONA', logoX - 12, 48);
+    ctx.fillStyle = MUTED;
+    ctx.font = font(11.5, 400);
+    ctx.fillText('متجر زونا · جمهورية السودان', logoX - 12, 68);
+
+    y = 96;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = RED;
+    ctx.font = font(21, 900);
+    ctx.fillText('فاتورة مبدئية', right, y);
+    ctx.fillStyle = MUTED;
+    ctx.font = font(9.5, 400);
+    ctx.fillText('P R O F O R M A   I N V O I C E', right, y + 16);
+
+    y += 40;
+    ctx.font = font(12, 400);
+    ctx.fillStyle = MUTED;
+    ctx.textAlign = 'right';
+    ctx.fillText('رقم الطلب', right, y);
+    ctx.fillText('التاريخ', right, y + 22);
+    ctx.fillStyle = INK;
+    ctx.font = font(13, 800);
+    ctx.fillText(data.id, right - 72, y);
+    ctx.fillText(formatDate(data.createdAt), right - 72, y + 22);
+
+    y += 40;
+    ctx.fillStyle = RED;
+    ctx.fillRect(0, y, width, 3);
+    y += 26;
+
+    // ── cards, stacked ────────────────────────────────────────────────────
+    const innerPad = 16;
+    const labelW = 62;
+    const lineH = 22;
+
+    function drawCard(title, rows) {
+      ctx.font = font(14, 700);
+      const layout = rows.map((row) => ({
+        label: row.label,
+        lines: wrapText(ctx, row.value, contentW - innerPad * 2 - labelW, 3)
+      }));
+      const height = innerPad + 22 + layout.reduce((sum, row) => sum + row.lines.length * lineH + 6, 0) + innerPad - 6;
+
+      ctx.fillStyle = '#fafbfc';
+      roundRect(ctx, pad, y, contentW, height, 16);
+      ctx.fill();
+      ctx.strokeStyle = LINE;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = RED;
+      ctx.font = font(16, 900);
+      ctx.fillText(title, right - innerPad, y + innerPad + 14);
+
+      let rowY = y + innerPad + 22 + 16;
+      layout.forEach((row) => {
+        ctx.fillStyle = MUTED;
+        ctx.font = font(12.5, 400);
+        ctx.textAlign = 'right';
+        ctx.fillText(row.label, right - innerPad, rowY);
+        ctx.fillStyle = INK;
+        ctx.font = font(14, 700);
+        ctx.textAlign = 'right';
+        row.lines.forEach((line, index) => {
+          ctx.fillText(line, right - innerPad - labelW, rowY + index * lineH);
+        });
+        rowY += row.lines.length * lineH + 6;
+      });
+
+      y += height + 16;
+    }
+
+    drawCard('فاتورة إلى', [
+      { label: 'الاسم', value: data.name || '—' },
+      { label: 'الهاتف', value: data.phone || '—' },
+      { label: 'المدينة', value: data.city || '—' },
+      { label: 'العنوان', value: data.address || '—' }
+    ]);
+    drawCard('تفاصيل الطلب', [
+      { label: 'الحالة', value: STATUS_LABELS[data.status] || data.status },
+      { label: 'الدفع', value: data.payment },
+      { label: 'الأصناف', value: String(data.products.length) },
+      { label: 'العملة', value: 'جنيه سوداني (SDG)' }
+    ]);
+
+    // ── items ─────────────────────────────────────────────────────────────
+    const colQty = 60;
+    const colTotal = 108;
+    const colProduct = contentW - 24 - colQty - colTotal;
+    const xProduct = right - 12;
+    const xQty = xProduct - colProduct;
+    const xTotal = xQty - colQty;
+
+    ctx.fillStyle = '#f4f6f9';
+    roundRect(ctx, pad, y, contentW, 38, 12);
+    ctx.fill();
+    ctx.fillStyle = '#455a64';
+    ctx.font = font(12.5, 800);
+    ctx.textAlign = 'right';
+    ctx.fillText('المنتج', xProduct, y + 25);
+    ctx.fillText('الكمية', xQty, y + 25);
+    ctx.fillText('الإجمالي', xTotal, y + 25);
+    y += 38;
+
+    if (data.products.length === 0) {
+      ctx.fillStyle = MUTED;
+      ctx.font = font(13.5, 400);
+      ctx.textAlign = 'center';
+      ctx.fillText('لا توجد منتجات مسجلة على هذا الطلب', width / 2, y + 30);
+      y += 52;
+    }
+
+    data.products.forEach((item, index) => {
+      ctx.font = font(15, 800);
+      const nameLines = wrapText(ctx, item.name, colProduct - 10, 3);
+      const metaLine = `${money(item.price)} × ${item.quantity}${item.warehouse ? ` · مستودع ${item.warehouse}` : ''}`;
+      const rowH = 14 + nameLines.length * 21 + 20 + 12;
+
+      ctx.fillStyle = INK;
+      ctx.font = font(15, 800);
+      ctx.textAlign = 'right';
+      nameLines.forEach((line, lineIndex) => {
+        ctx.fillText(line, xProduct, y + 22 + lineIndex * 21);
+      });
+
+      ctx.fillStyle = MUTED;
+      ctx.font = font(12, 400);
+      ctx.fillText(metaLine, xProduct, y + 22 + nameLines.length * 21 + 2);
+
+      ctx.fillStyle = MUTED;
+      ctx.font = font(12.5, 400);
+      ctx.fillText(String(item.quantity), xQty, y + 24);
+      ctx.fillStyle = INK;
+      ctx.font = font(15, 800);
+      ctx.fillText(money(item.price * item.quantity), xTotal, y + 24);
+
+      y += rowH;
+      ctx.strokeStyle = LINE;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pad, y - 0.5);
+      ctx.lineTo(right, y - 0.5);
+      ctx.stroke();
+      if (index < data.products.length - 1) y += 2;
+    });
+
+    y += 20;
+
+    // ── totals ────────────────────────────────────────────────────────────
+    const itemsTotal = data.products.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const totalRows = [
+      { label: 'إجمالي المنتجات', value: money(itemsTotal) },
+      { label: 'الشحن والتوصيل', value: money(data.shipping) }
+    ];
+    if (data.discount > 0) {
+      totalRows.push({ label: data.coupon ? `الخصم (${data.coupon})` : 'الخصم', value: `- ${money(data.discount)}`, green: true });
+    }
+
+    const totalsH = 24 + totalRows.length * 26 + 40 + 22;
+    ctx.fillStyle = '#fafbfc';
+    roundRect(ctx, pad, y, contentW, totalsH, 16);
+    ctx.fill();
+    ctx.strokeStyle = LINE;
+    ctx.stroke();
+
+    let rowY = y + 28;
+    totalRows.forEach((row) => {
+      ctx.fillStyle = MUTED;
+      ctx.font = font(14, 400);
+      ctx.textAlign = 'right';
+      ctx.fillText(row.label, right - 18, rowY);
+      ctx.fillStyle = row.green ? GREEN : INK;
+      ctx.font = font(14.5, 800);
+      ctx.textAlign = 'left';
+      ctx.fillText(row.value, pad + 18, rowY);
+      rowY += 26;
+    });
+
+    rowY += 4;
+    ctx.strokeStyle = LINE;
+    ctx.beginPath();
+    ctx.moveTo(pad + 18, rowY - 18);
+    ctx.lineTo(right - 18, rowY - 18);
+    ctx.stroke();
+
+    ctx.fillStyle = INK;
+    ctx.font = font(15, 900);
+    ctx.textAlign = 'right';
+    ctx.fillText('المجموع المستحق', right - 18, rowY + 10);
+    ctx.fillStyle = RED;
+    ctx.font = font(25, 900);
+    ctx.textAlign = 'left';
+    ctx.fillText(money(data.total), pad + 18, rowY + 12);
+
+    y += totalsH + 18;
+
+    // ── notes ─────────────────────────────────────────────────────────────
+    const noteText = 'ملاحظة: هذه فاتورة مبدئية صادرة تلقائياً عند تسجيل الطلب، وتُستخدم لمراجعة الأصناف والمبالغ، وليست إيصال دفع. '
+      + `يتم التحصيل ${data.payment === 'دفع مقدم' ? 'مقدماً' : 'عند الاستلام'}. `
+      + 'في حال وجود أي اختلاف يرجى التواصل مع فريق الدعم قبل استلام الطلب.';
+    ctx.font = font(13.5, 400);
+    const noteLines = wrapText(ctx, noteText, contentW - 36, 8);
+    const noteH = noteLines.length * 24 + 30;
+
+    ctx.fillStyle = '#fffdf5';
+    roundRect(ctx, pad, y, contentW, noteH, 14);
+    ctx.fill();
+    ctx.strokeStyle = '#ffe8b3';
+    ctx.stroke();
+
+    ctx.fillStyle = '#7a5c00';
+    ctx.textAlign = 'right';
+    noteLines.forEach((line, index) => {
+      ctx.fillText(line, right - 18, y + 26 + index * 24);
+    });
+    y += noteH + 18;
+
+    // ── signature ─────────────────────────────────────────────────────────
+    const signH = 96;
+    ctx.fillStyle = '#ffffff';
+    roundRect(ctx, pad, y, contentW, signH, 14);
+    ctx.fill();
+    ctx.strokeStyle = LINE;
+    ctx.stroke();
+
+    ctx.fillStyle = MUTED;
+    ctx.font = font(12.5, 700);
+    ctx.textAlign = 'right';
+    ctx.fillText('توقيع المستلم / الختم', right - 18, y + 26);
+    ctx.fillStyle = INK;
+    ctx.font = font(12, 400);
+    ctx.textAlign = 'left';
+    ctx.fillText('تاريخ الاستلام:', pad + 18, y + 26);
+
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = '#c8d2db';
+    ctx.beginPath();
+    ctx.moveTo(pad + 18, y + 68);
+    ctx.lineTo(right - 18, y + 68);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    y += signH + 20;
+
+    // ── footer, pinned to the bottom ──────────────────────────────────────
+    const footerH = 118;
+    if (y + footerH < minHeight) y = minHeight - footerH;
+
+    ctx.fillStyle = '#fafbfc';
+    ctx.fillRect(0, y, width, footerH);
+    ctx.strokeStyle = LINE;
+    ctx.beginPath();
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(width, y + 0.5);
+    ctx.stroke();
+
+    const contacts = [
+      { label: 'فريق الدعم', value: SUPPORT.phone },
+      { label: 'البريد الإلكتروني', value: SUPPORT.email },
+      { label: 'الموقع', value: SUPPORT.site }
+    ];
+    let contactY = y + 26;
+    contacts.forEach((contact) => {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = MUTED;
+      ctx.font = font(12, 400);
+      ctx.fillText(contact.label, right, contactY);
+      ctx.fillStyle = INK;
+      ctx.font = font(13, 800);
+      ctx.fillText(contact.value, right - 96, contactY);
+      contactY += 22;
+    });
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = RED;
+    ctx.font = font(13, 800);
+    ctx.fillText('شكراً لثقتك بمتجر زونا', width / 2, y + footerH - 16);
+
+    y += footerH;
+
+    const height = Math.ceil(y);
+    const output = document.createElement('canvas');
+    output.width = scratch.width;
+    output.height = Math.round(height * scale);
+    const out = output.getContext('2d');
+    out.drawImage(scratch, 0, 0, output.width, output.height, 0, 0, output.width, output.height);
+    return output;
+  }
+
+  function drawSheet(order, scale, layout) {
+    return layout === 'mobile' ? drawMobileSheet(order, scale) : drawA4Sheet(order, scale);
+  }
+
   // ── PDF ────────────────────────────────────────────────────────────────
   function loadScript(src) {
     return new Promise((resolve, reject) => {
@@ -506,7 +879,7 @@
     toast('جاري تجهيز ملف الفاتورة…', 4000);
     try {
       const JsPDF = await ensurePdfLibrary();
-      const canvas = await drawSheet(data, 3);
+      const canvas = await drawSheet(data, 3, 'a4');
       const pdf = new JsPDF('p', 'mm', 'a4');
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
@@ -600,7 +973,8 @@
       });
     });
 
-    drawSheet(data, 2)
+    const layout = global.innerWidth && global.innerWidth >= 760 ? 'a4' : 'mobile';
+    drawSheet(data, 2, layout)
       .then((canvas) => {
         const url = canvas.toDataURL('image/png');
         body.innerHTML = '';
@@ -659,7 +1033,8 @@
     if (!container) return;
     container.innerHTML = '<div class="zi-loading">جاري تجهيز الفاتورة…</div>';
     try {
-      const canvas = await drawSheet(normalize(order), 2);
+      const layout = global.innerWidth && global.innerWidth < 760 ? 'mobile' : 'a4';
+      const canvas = await drawSheet(normalize(order), 2, layout);
       container.innerHTML = '';
       const image = new Image();
       image.src = canvas.toDataURL('image/png');
@@ -696,7 +1071,7 @@
     .zi-viewer-title b { font-weight:800; }
     .zi-viewer-actions { display:flex; gap:6px; }
     .zi-icon, .zi-close { width:34px; height:34px; border-radius:10px; border:1px solid rgba(255,255,255,.2); background:rgba(255,255,255,.08); color:#fff; font-size:16px; font-family:inherit; cursor:pointer; }
-    .zi-viewer-body { flex:1; overflow:auto; -webkit-overflow-scrolling:touch; background:#dfe4ea; display:flex; align-items:flex-start; justify-content:center; }
+    .zi-viewer-body { flex:1; overflow:auto; -webkit-overflow-scrolling:touch; background:#fff; display:flex; align-items:flex-start; justify-content:center; }
     .zi-viewer-body img { display:block; max-width:none; height:auto; }
     .zi-viewer-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 12px; background:#16202a; color:#cfd8dc; font-size:11.5px; }
     .zi-save { background:${RED}; color:#fff; text-decoration:none; padding:8px 12px; border-radius:9px; font-weight:800; font-size:12px; }

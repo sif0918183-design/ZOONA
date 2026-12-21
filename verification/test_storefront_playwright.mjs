@@ -453,8 +453,9 @@ try {
     complete: img.complete
   }));
   assert.equal(invoiceImage.complete, true);
-  assert.ok(invoiceImage.width > 1000, `invoice image is drawn (${invoiceImage.width}px)`);
-  assert.ok(invoiceImage.height > 600);
+  assert.ok(invoiceImage.width >= 900, `invoice image is drawn (${invoiceImage.width}px)`);
+  // The phone sheet is deliberately tall so the type stays readable on a phone.
+  assert.ok(invoiceImage.height > invoiceImage.width, 'the invoice fills a phone screen');
   await page.locator('.zi-viewer .zi-close').click();
 
   // 12) An admin status change shows up on refresh, without a page reload.
@@ -471,7 +472,7 @@ try {
   await invoicePage.waitForSelector('.host img.zi-inline', { timeout: 15000 });
   assert.equal(await invoicePage.locator('#imageBtn').isDisabled(), false);
   assert.equal(await invoicePage.locator('#pdfBtn').isDisabled(), false);
-  assert.ok(await invoicePage.locator('.host img.zi-inline').evaluate((img) => img.naturalWidth > 1000));
+  assert.ok(await invoicePage.locator('.host img.zi-inline').evaluate((img) => img.naturalWidth >= 900));
   await invoicePage.locator('#imageBtn').click();
   await invoicePage.waitForSelector('.zi-viewer img', { timeout: 15000 });
   await invoicePage.locator('.zi-viewer .zi-close').click();

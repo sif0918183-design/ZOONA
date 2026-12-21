@@ -168,7 +168,7 @@ try {
     width: img.naturalWidth,
     height: img.naturalHeight
   }));
-  assert.ok(shot.width > 1000 && shot.height > 600, 'the invoice image is drawn');
+  assert.ok(shot.width >= 900 && shot.height > shot.width, 'the invoice image is drawn and phone-tall');
   await page.locator('.zi-viewer .zi-close').click();
   await page.waitForSelector('.zi-overlay', { state: 'detached', timeout: 5000 });
 
@@ -193,7 +193,7 @@ try {
   await page.waitForSelector('.zi-sheet-modal', { timeout: 10000 });
   await page.locator('.zi-sheet-modal [data-choice="image"]').click();
   await page.waitForSelector('.zi-viewer img', { timeout: 15000 });
-  assert.ok(await page.locator('.zi-viewer img').evaluate((img) => img.naturalWidth > 1000));
+  assert.ok(await page.locator('.zi-viewer img').evaluate((img) => img.naturalWidth >= 900));
   await page.locator('.zi-viewer .zi-close').click();
   await page.close();
 
