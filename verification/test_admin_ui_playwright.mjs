@@ -58,16 +58,29 @@ try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   let patchedBody = null;
   let bulkBody = null;
+  const patchedBodies = [];
+  let parseRequestBody = null;
 
   await page.route('**/*', async (route) => {
     const url = route.request().url();
     if (url.startsWith(`${BASE}/api/admin-products`)) {
       if (route.request().method() === 'PATCH') {
         patchedBody = JSON.parse(route.request().postData());
+        patchedBodies.push(patchedBody);
         return route.fulfill({ status: 204, body: '' });
       }
       if (route.request().method() === 'POST') {
-        bulkBody = JSON.parse(route.request().postData());
+        const body = JSON.parse(route.request().postData());
+        if (url.includes('action=parse-prices')) {
+          parseRequestBody = body;
+          return route.fulfill(jsonResponse({
+            engine: 'groq',
+            model: 'test-model',
+            matches: [{ id: products[0].id, price: 123000, name: products[0].name }],
+            unmatched: []
+          }));
+        }
+        bulkBody = body;
         return route.fulfill(jsonResponse({ success: true, updated: 3, percent: 20, stock_qty: 7 }));
       }
       return route.fulfill(jsonResponse(products));
@@ -139,6 +152,63 @@ try {
   assert.equal(patchedBody.sold_count, 11);
   assert.equal(patchedBody.is_out_of_stock, false);
   assert.equal(patchedBody.category, 'مستلزمات الأطفال', 'the kids category is saved as-is');
+
+  // ── Bulk warehouse updates keep price edits and delivery cities apart ──
+  page.on('dialog', (dialog) => dialog.accept());
+  patchedBodies.length = 0;
+
+  await page.locator('.bulk-header').click();
+  await page.waitForSelector('#bulkBody', { state: 'visible', timeout: 10000 });
+  await page.selectOption('#bulkWarehouseSelect', 'الخرطوم');
+  await page.waitForSelector('#bulkPricesSection', { state: 'visible', timeout: 10000 });
+  assert.match(await page.locator('#bulkCitiesStatus').innerText(), /لم تعدّل المدن/);
+
+  // 1. Free-form text: the server parser decides the price.
+  await page.locator('#bulkPasteArea').fill('منتج متعدد الصور بسعر 123الف عموله 20الف (متوفر في الخرطوم)');
+  await page.locator('#bulkPricesBtn').click();
+  await page.waitForFunction(() => {
+    const el = document.getElementById('bulkParsingSummary');
+    return el && el.style.display !== 'none' && /(تم|لم يتم) مطابقة/.test(el.textContent);
+  }, { timeout: 15000 });
+  assert.ok(parseRequestBody, 'the parser endpoint was called');
+  assert.equal(parseRequestBody.adminPassword, 'test-password');
+  assert.equal(parseRequestBody.products[0].id, products[0].id, 'the warehouse catalog is sent to the parser');
+  assert.match(await page.locator('#bulkParsingSummary').innerText(), /Groq/);
+  assert.match(await page.locator(`#bulk-row-${products[0].id}`).innerText(), /123,000/, 'the proposed price is shown before saving');
+
+  await page.locator('#bulkConfirmBtn').click();
+  await page.waitForFunction(() => document.getElementById('bulkConfirmBtn') && !document.getElementById('bulkConfirmBtn').disabled, { timeout: 20000 });
+  await sleep(400);
+  assert.equal(patchedBodies.length, 1, 'one product was patched');
+  assert.equal(patchedBodies[0].price, 123000);
+  assert.equal(patchedBodies[0].delivery_cities, undefined, 'a text price update must not rewrite delivery cities');
+
+  // 2. Percentage update: prices only, again without touching the cities.
+  patchedBodies.length = 0;
+  await page.selectOption('#bulkWarehouseSelect', 'الخرطوم');
+  await page.locator('#bulkPercentInput').fill('10');
+  await page.locator('button[onclick="activatePercentPriceUpdate()"]').click();
+  await page.waitForSelector('#bulkParsingSummary', { state: 'visible' });
+  await page.locator('#bulkConfirmBtn').click();
+  await page.waitForFunction(() => document.getElementById('bulkConfirmBtn') && !document.getElementById('bulkConfirmBtn').disabled, { timeout: 20000 });
+  await sleep(400);
+  assert.ok(patchedBodies.length >= 1);
+  assert.ok(patchedBodies.every((body) => body.delivery_cities === undefined), 'a percentage update must not rewrite delivery cities');
+
+  // 3. Editing a city is the only thing that sends the cities.
+  patchedBodies.length = 0;
+  await page.selectOption('#bulkWarehouseSelect', 'الخرطوم');
+  await page.locator('#bulkNewCodCity').fill('امدرمان');
+  await page.locator('#bulkNewCodPrice').fill('50');
+  await page.locator('button[onclick="addBulkDeliveryCity(\'cod\')"]').click();
+  assert.match(await page.locator('#bulkCitiesStatus').innerText(), /تم تعديل المدن/);
+  await page.locator('#bulkConfirmBtn').click();
+  await page.waitForFunction(() => document.getElementById('bulkConfirmBtn') && !document.getElementById('bulkConfirmBtn').disabled, { timeout: 20000 });
+  await sleep(400);
+  assert.ok(patchedBodies.length >= 1);
+  const citiesPayload = patchedBodies.find((body) => Array.isArray(body.delivery_cities));
+  assert.ok(citiesPayload, 'an explicit city edit does send delivery cities');
+  assert.ok(citiesPayload.delivery_cities.some((city) => city.name === 'امدرمان'));
 
   // Warehouse-wide discount from the control panel.
   await page.close();

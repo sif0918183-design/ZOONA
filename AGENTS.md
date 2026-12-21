@@ -24,6 +24,7 @@ node verification/test_ai_discovery.mjs
 node verification/test_cart_link.mjs
 node verification/test_products_and_prices.mjs
 node verification/test_discount_stock.mjs
+node verification/test_price_parser.mjs
 ```
 
 Browser tests use Playwright with the system Chromium:
@@ -105,6 +106,12 @@ An AI assistant never creates an order. It prepares a basket and the customer co
 - Six failed attempts per IP + identifier lock that pair for 15 minutes (`429` with `retryAfterMinutes`), and the counter is shared between login and password change so switching action cannot double it. The counter lives in memory per function instance, so it resets on a cold start: it stops casual guessing, not a distributed attack.
 - Marketers change their own password from the «تغيير كلمة المرور» card in the dashboard (`action=change_affiliate_password`, which verifies the current password and writes with the service key).
 - Admins reset a marketer password from the row action (key button) in `p/admin-controlm.html`; the prompt offers `123456` as the default, and the admin tells the marketer to change it from the dashboard.
+
+## Bulk warehouse edits and the price parser
+
+`p/admin-productsm.html` keeps the bulk edit types independent: prices (percentage or pasted text), the warehouse note, and the delivery cities. `bulkCitiesDirty` is set only by an explicit city action, so a price-only save never PATCHes `delivery_cities` and cannot copy the first product's cities onto the rest of the warehouse.
+
+Pasted text goes to `POST /api/admin-products?action=parse-prices` with the warehouse catalog (`{id,name,price}`). `lib/groq-prices.js` asks Groq (`GROQ_API_KEY`, default `llama-3.3-70b-versatile`) for `{id,price}` pairs and validates every id and price against the catalog; `lib/price-text.js` is the deterministic parser behind it, covering the `name👉price` format, Arabic amounts (`1480 الف` → `1480000`) and commission/capacity noise. Without a key, or if Groq fails, the endpoint answers `engine: "local"` and the page falls back to its simple `👉` parser.
 
 ## Database
 

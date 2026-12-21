@@ -3,6 +3,8 @@
  * يقوم بالعمليات على المنتجات (CRUD) في Supabase مع إخفاء المفاتيح عن المتصفح.
  */
 import { collectImageRefs, deleteImageKitFile } from '../lib/imagekit.js';
+import { parsePriceList } from '../lib/price-text.js';
+import { matchPricesWithGroq } from '../lib/groq-prices.js';
 
 const MAX_PRODUCT_IMAGES = 8;
 
@@ -271,8 +273,59 @@ export default async function handler(req, res) {
     const { id } = req.query;
     const baseUrl = `${SUPABASE_URL}/rest/v1/products`;
 
-    // 5. Bulk warehouse actions (one RPC call instead of hundreds of row updates)
     const action = String((req.query && req.query.action) || '').trim();
+
+    // 5. Parse a pasted price list. Groq reads free-form Arabic text; the
+    // deterministic parser covers the `name👉price` format and any Groq outage.
+    if (req.method === 'POST' && action === 'parse-prices') {
+      const payload = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      const text = String(payload.text || '').slice(0, 20000).trim();
+      const products = (Array.isArray(payload.products) ? payload.products : [])
+        .slice(0, 300)
+        .map((product) => ({
+          id: Number(product && product.id),
+          name: String((product && product.name) || '').slice(0, 300),
+          price: Number(product && product.price) || 0
+        }))
+        .filter((product) => Number.isFinite(product.id) && product.name);
+
+      if (!text || products.length === 0) {
+        return res.status(400).json({ error: 'EMPTY_INPUT' });
+      }
+
+      const local = parsePriceList(text, products);
+      let matches = local.matches;
+      let engine = 'local';
+      let model = null;
+
+      if (process.env.GROQ_API_KEY) {
+        try {
+          const groq = await matchPricesWithGroq({
+            text,
+            products,
+            apiKey: process.env.GROQ_API_KEY
+          });
+          model = groq.model;
+          if (groq.matches.length > 0) {
+            const covered = new Set(groq.matches.map((match) => match.id));
+            matches = [...groq.matches, ...local.matches.filter((match) => !covered.has(match.id))];
+            engine = 'groq';
+          }
+        } catch (error) {
+          console.error('[Admin-Products] Groq price parsing failed:', error.message);
+        }
+      }
+
+      return res.status(200).json({
+        engine,
+        model,
+        matches,
+        unmatched: local.unmatched.slice(0, 200),
+        total_products: products.length
+      });
+    }
+
+    // 6. Bulk warehouse actions (one RPC call instead of hundreds of row updates)
     const bulkActions = ['bulk_discount', 'bulk_stock', 'bulk_clear_discount'];
     if (req.method === 'POST' && bulkActions.includes(action)) {
       const payload = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});

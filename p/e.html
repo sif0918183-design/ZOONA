@@ -778,6 +778,236 @@
             color: #1b5e20;
         }
 
+        /* ── Hierarchy: the fields the customer fills stay loud, data stays quiet ── */
+        .step-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 22px 0 10px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        .step-title span {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 24px;
+            height: 24px;
+            flex: 0 0 auto;
+            border-radius: 50%;
+            background: #1565C0;
+            color: #fff;
+            font-size: 0.8rem;
+        }
+
+        .step-title:first-of-type {
+            margin-top: 4px;
+        }
+
+        .order-container input,
+        .order-container textarea,
+        .warehouse-city-select select {
+            background-color: #fff !important;
+            border: 2px solid #cbd5e1 !important;
+            color: #0f172a !important;
+            font-weight: 600;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        }
+
+        .order-container input::placeholder,
+        .order-container textarea::placeholder {
+            color: #b6c2d1;
+            font-weight: 400;
+        }
+
+        .order-container input:focus,
+        .order-container textarea:focus,
+        .warehouse-city-select select:focus {
+            border-color: #1565C0 !important;
+            box-shadow: 0 0 0 4px rgba(21, 101, 192, 0.14) !important;
+        }
+
+        .form-group label,
+        .warehouse-city-select label {
+            color: #1e293b;
+            font-weight: 700;
+            font-size: 0.9rem;
+        }
+
+        .form-group.optional label {
+            color: #8b98a9;
+            font-weight: 600;
+        }
+
+        .form-group i {
+            color: #cbd5e1;
+        }
+
+        .form-note,
+        .product-details,
+        .payment-type,
+        .summary-row {
+            color: #94a3b8;
+            font-weight: 500;
+        }
+
+        .user-id-container {
+            color: #94a3b8;
+            font-size: 0.75rem;
+            padding: 4px 0;
+        }
+
+        .products-summary {
+            background: #f8fafc;
+            border: 1px solid #e5eaf1;
+        }
+
+        .products-summary h4 {
+            color: #475569;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 0.88rem;
+        }
+
+        .product-item {
+            border-bottom: 1px solid #eef2f7;
+        }
+
+        .product-name {
+            color: #475569;
+            font-weight: 600;
+            font-size: 0.82rem;
+        }
+
+        .product-price {
+            color: #64748b;
+            font-size: 0.82rem;
+        }
+
+        .warehouse-section {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-right: 3px solid #cbd5e1;
+        }
+
+        .warehouse-title {
+            color: #475569;
+            font-size: 0.85rem;
+        }
+
+        .warehouse-city-select {
+            margin-top: 10px;
+            padding: 10px;
+            border-top: none;
+            border-radius: 10px;
+            background: #eef4fb;
+        }
+
+        .warehouse-subtotal {
+            color: #64748b;
+            font-size: 0.8rem;
+        }
+
+        .warehouse-subtotal .amount {
+            color: #64748b;
+        }
+
+        .warehouse-not-selected {
+            color: #b45309;
+        }
+
+        .shipping-container {
+            background: #f8fafc;
+            border: 1px solid #e5eaf1;
+            box-shadow: none;
+        }
+
+        .shipping-container h3 {
+            color: #475569;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 0.92rem;
+        }
+
+        .coupon-section {
+            background: #fbfcfe !important;
+            border-color: #eef2f7 !important;
+        }
+
+        .total-container {
+            background: #f8fafc;
+            border: 1px solid #e5eaf1;
+        }
+
+        .total-label {
+            color: #475569;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+
+        .total-amount {
+            color: #0f172a;
+            font-size: 1.1rem;
+            font-weight: 800;
+            white-space: nowrap;
+        }
+
+        .payment-type {
+            color: #94a3b8;
+            font-weight: 500;
+            font-size: 0.72rem;
+            line-height: 1.5;
+        }
+
+        #submitBtn {
+            padding: 16px;
+            font-size: 17px;
+            border-radius: 12px;
+            margin-top: 18px;
+        }
+
+        /* The basket, the warehouse subtotal and the total card already say all of this. */
+        .summary-details {
+            display: none;
+        }
+
+        .summary-details {
+            border-top: 1px dashed #e2e8f0;
+            padding-top: 8px;
+        }
+
+        .summary-row {
+            font-size: 0.74rem !important;
+            color: #94a3b8 !important;
+            margin-bottom: 3px;
+        }
+
+        .summary-total {
+            font-size: 0.8rem !important;
+            color: #475569 !important;
+            border-top: 1px dashed #e2e8f0;
+        }
+
+        #successMsg:empty,
+        #errorMsg:empty,
+        #orderId:empty {
+            display: none;
+        }
+
+        #toggleCouponBtn {
+            border-color: #cbd5e1 !important;
+            color: #64748b !important;
+            background: #fff !important;
+            font-weight: 600 !important;
+        }
+
+        .affiliate-notice {
+            background: #f8fafc;
+            border-color: #e2e8f0;
+            color: #64748b;
+            font-weight: 500;
+        }
+
     </style>
     <script defer src="/_vercel/insights/script.js"></script>
 </head>
@@ -801,6 +1031,8 @@
         <div id="affiliateNotice" class="affiliate-notice"></div>
         
         <form id="orderForm">
+            <div class="step-title"><span>1</span> بياناتك</div>
+
             <div class="form-group">
                 <label for="name" class="required">الاسم الكامل</label>
                 <div class="input-with-icon">
@@ -818,7 +1050,7 @@
                 <div class="form-note">يجب أن يتكون الرقم من 10 أرقام</div>
             </div>
             
-            <div class="form-group">
+            <div class="form-group optional">
                 <label for="phone2">رقم هاتف إضافي (اختياري)</label>
                 <div class="input-with-icon">
                     <i class="fas fa-phone-alt"></i>
@@ -830,6 +1062,8 @@
                 <strong><i class="fas fa-robot"></i> سلة أعدّها مساعد ذكي</strong>
                 <div id="assistantBannerText"></div>
             </div>
+
+            <div class="step-title"><span>2</span> منتجاتك ومدينة التوصيل</div>
 
             <div class="products-summary" id="productsSummary">
                 <h4><i class="fas fa-shopping-cart"></i> المنتجات المطلوبة</h4>
@@ -848,6 +1082,8 @@
                     </div>
                 </div>
             </div>
+
+            <div class="step-title"><span>3</span> تأكيد الطلب</div>
 
             <!-- قسم كوبون الخصم -->
             <div class="coupon-section" style="background: #f8f9fa; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 15px; margin: 15px 0;">

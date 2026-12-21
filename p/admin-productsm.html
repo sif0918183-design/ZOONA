@@ -351,7 +351,9 @@ textarea.form-control{resize:vertical;min-height:80px}
               </div>
             </div>
           </div>
-          <div style="font-size:11px; color:#555; margin-top:8px;"><i class="fas fa-info-circle"></i> عند الضغط على زر "تأكيد الحفظ النهائي" في الأسفل، سيتم تطبيق هذه المدن والأسعار على جميع منتجات هذا المستودع وتجاوز مدن التوصيل الحالية لها.</div>
+          <div id="bulkCitiesStatus" style="font-size:11.5px; color:#1565C0; margin-top:10px; padding:8px 10px; border-radius:8px; background:#eef4fb; line-height:1.6;">
+            <i class="fas fa-info-circle"></i> لم تعدّل المدن: ستبقى مدن كل منتج كما هي. غيّر المدن فقط إن أردت توحيدها.
+          </div>
         </div>
 
         <!-- Collective Warehouse Note Section -->
@@ -378,13 +380,13 @@ textarea.form-control{resize:vertical;min-height:80px}
           <div class="form-group">
             <label class="form-label" style="font-weight:700;"><i class="fas fa-paste"></i> ألصق نص تحديث الأسعار هنا</label>
             <span style="font-size:11px; color:#666; display:block; margin-bottom:6px;">
-              كل اسم منتج وسعره في سطر واحد مفصولين بـ 👉 (مثال: HONOR Pad X7👉760000 WiFi 🇸🇦🔥)
+              الصق النص كما هو (إعلان، قائمة أسعار، أو صيغة «اسم المنتج👉السعر»). يقرأ المحرك أسماء المنتجات حتى لو اختلفت الصياغة، ويفهم «1480 الف» على أنها 1480000، ويتجاهل العمولة والتوفر.
             </span>
             <textarea id="bulkPasteArea" class="form-control" style="font-family: monospace; font-size:13px; min-height:120px; border:2px solid #ccc; direction:ltr; text-align:left;" placeholder="HONOR Pad X7(128-4)👉760000 WiFi 🇸🇦🔥&#10;HONOR Pad X7(128-4)👉760000 Sim🇸🇦🔥"></textarea>
           </div>
 
           <div style="display:flex; gap:10px; margin-bottom:16px;">
-            <button type="button" class="add-btn" onclick="activateBulkPrices()" style="background:linear-gradient(135deg, #2E7D32, #1B5E20); flex:2; justify-content:center; box-shadow:0 3px 10px rgba(46,125,50,.3); height:42px;">
+            <button type="button" id="bulkPricesBtn" class="add-btn" onclick="activateBulkPrices()" style="background:linear-gradient(135deg, #2E7D32, #1B5E20); flex:2; justify-content:center; box-shadow:0 3px 10px rgba(46,125,50,.3); height:42px;">
               <i class="fas fa-bolt"></i> تفعيل الأسعار المقترحة مؤقتاً
             </button>
             <button type="button" class="add-btn" onclick="clearBulkPrices()" style="background:#757575; box-shadow:none; flex:1; justify-content:center; height:42px;">
@@ -838,6 +840,9 @@ function escapeHtml(value) {
 let bulkTempPrices = {};
 let bulkDeliveryCitiesData = { cod: [], prepaid: [] };
 let bulkTempNote = null;
+// Delivery cities reach the database only when the admin edits them, so a
+// price-only bulk update can never rewrite another product's cities.
+let bulkCitiesDirty = false;
 
 // Session configuration - 30 days persistence
 const SESSION_KEY = 'admin_auth';
@@ -1639,6 +1644,7 @@ function onBulkWarehouseChange() {
   }
 
   // Load delivery cities from first product as default initial list
+  bulkCitiesDirty = false;
   bulkDeliveryCitiesData = { cod: [], prepaid: [] };
   if (whProds.length > 0) {
     let cities = whProds[0].delivery_cities || [];
@@ -1658,8 +1664,19 @@ function onBulkWarehouseChange() {
   }
   renderBulkDeliveryCities('cod');
   renderBulkDeliveryCities('prepaid');
+  updateBulkCitiesStatus();
 
   renderBulkProductsMiniList();
+}
+
+function updateBulkCitiesStatus() {
+  const el = document.getElementById('bulkCitiesStatus');
+  if (!el) return;
+  el.innerHTML = bulkCitiesDirty
+    ? '<i class="fas fa-exclamation-triangle"></i> تم تعديل المدن: ستُطبَّق هذه المدن على جميع منتجات المستودع عند الحفظ.'
+    : '<i class="fas fa-info-circle"></i> لم تعدّل المدن: ستبقى مدن كل منتج كما هي. غيّر المدن فقط إن أردت توحيدها.';
+  el.style.background = bulkCitiesDirty ? '#fff4e5' : '#eef4fb';
+  el.style.color = bulkCitiesDirty ? '#b45309' : '#1565C0';
 }
 
 function activateBulkNote() {
@@ -1767,7 +1784,46 @@ function findBestProductMatch(parsedName, products) {
   return null;
 }
 
-function activateBulkPrices() {
+function legacyParsePriceLines(text, whProds) {
+  const matches = [];
+  const unmatched = [];
+
+  text.split('\n').forEach(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+
+    const idx = trimmed.indexOf('👉');
+    if (idx === -1) {
+      unmatched.push(trimmed);
+      return;
+    }
+
+    const leftPart = trimmed.substring(0, idx).trim();
+    const rightPart = trimmed.substring(idx + 1).trim();
+    const priceMatch = rightPart.replace(/,/g, '').match(/\d+/);
+    if (!priceMatch) {
+      unmatched.push(trimmed);
+      return;
+    }
+
+    const matchResult = findBestProductMatch(leftPart, whProds);
+    if (matchResult) {
+      matches.push({ id: matchResult.product.id, price: parseInt(priceMatch[0], 10), name: matchResult.product.name });
+    } else {
+      unmatched.push(trimmed);
+    }
+  });
+
+  return { matches, unmatched };
+}
+
+const PRICE_ENGINE_LABELS = {
+  groq: 'الذكاء الاصطناعي (Groq)',
+  local: 'المحلل الذكي المحلي',
+  legacy: 'المحلل البسيط'
+};
+
+async function activateBulkPrices() {
   const wh = document.getElementById('bulkWarehouseSelect').value;
   if (!wh) {
     showToast('⚠️ يرجى اختيار مستودع أولاً', 'red');
@@ -1786,66 +1842,74 @@ function activateBulkPrices() {
     return;
   }
 
-  const lines = text.split('\n');
-  let matchedCount = 0;
-  let unmatchedLines = [];
+  const btn = document.getElementById('bulkPricesBtn');
+  const originalHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري تحليل النص...';
+  }
 
-  bulkTempPrices = {}; // Reset
+  const summaryEl = document.getElementById('bulkParsingSummary');
+  summaryEl.style.display = 'block';
+  summaryEl.style.color = '#1565C0';
+  summaryEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جاري قراءة النص ومطابقة المنتجات...';
 
-  lines.forEach(line => {
-    const trimmed = line.trim();
-    if (!trimmed) return;
+  bulkTempPrices = {};
 
-    const idx = trimmed.indexOf('👉');
-    if (idx === -1) {
-      unmatchedLines.push(trimmed);
+  let result = null;
+  try {
+    const response = await fetch(`${API_BASE}?action=parse-prices`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        adminPassword: getAdminPassword(),
+        text,
+        products: whProds.map(p => ({ id: p.id, name: p.name, price: p.price }))
+      })
+    });
+    if (response.ok) {
+      result = await response.json();
+    } else if (response.status === 401 || response.status === 403) {
+      if (btn) { btn.disabled = false; btn.innerHTML = originalHtml; }
+      summaryEl.style.display = 'none';
+      showToast('انتهت صلاحية الجلسة، يرجى تسجيل الدخول من جديد', 'red');
       return;
     }
+  } catch (err) {
+    console.warn('[BulkUpdate] Server price parsing unavailable, using the local parser:', err);
+  }
 
-    const leftPart = trimmed.substring(0, idx).trim();
-    const rightPart = trimmed.substring(idx + 1).trim();
+  let engine = result && result.engine;
+  if (!result || !Array.isArray(result.matches)) {
+    result = legacyParsePriceLines(text, whProds);
+    engine = 'legacy';
+  }
 
-    // Extract first continuous digits as price
-    const cleanedRight = rightPart.replace(/,/g, '');
-    const priceMatch = cleanedRight.match(/\d+/);
-
-    if (!priceMatch) {
-      unmatchedLines.push(trimmed);
-      return;
-    }
-
-    const priceStr = priceMatch[0];
-    const newPrice = parseInt(priceStr, 10);
-
-    // Match the product using the title before 👉
-    const matchResult = findBestProductMatch(leftPart, whProds);
-    if (matchResult) {
-      bulkTempPrices[matchResult.product.id] = newPrice;
-      matchedCount++;
-    } else {
-      unmatchedLines.push(trimmed);
-    }
+  result.matches.forEach(match => {
+    bulkTempPrices[match.id] = match.price;
   });
 
-  renderBulkProductsMiniList();
+  const matchedCount = Object.keys(bulkTempPrices).length;
+  const unmatched = Array.isArray(result.unmatched) ? result.unmatched : [];
 
-  // Show summary report
-  const summaryEl = document.getElementById('bulkParsingSummary');
+  if (btn) { btn.disabled = false; btn.innerHTML = originalHtml; }
+
+  renderBulkProductsMiniList();
   summaryEl.style.display = 'block';
 
   if (matchedCount > 0) {
-    let summaryText = `✅ تم مطابقة وتحديث ${matchedCount} من منتجات المستودع مؤقتاً.`;
-    if (unmatchedLines.length > 0) {
-      summaryText += ` <span style="color:#d32f2f;">(تعذر مطابقة ${unmatchedLines.length} أسطر)</span>`;
-      console.warn('[BulkUpdate] Unmatched lines:', unmatchedLines);
+    let summaryText = `✅ تم مطابقة ${matchedCount} منتج وتحديث أسعارها مؤقتاً — المحرك: ${PRICE_ENGINE_LABELS[engine] || engine}.`;
+    if (unmatched.length > 0) {
+      summaryText += `<div style="font-weight:600; color:#b45309; margin-top:6px;">(لم يتم مطابقة ${unmatched.length} سطر، راجع القائمة في وحدة التحكم)</div>`;
+      console.warn('[BulkUpdate] Unmatched lines:', unmatched);
     }
     summaryEl.innerHTML = summaryText;
     summaryEl.style.color = '#2e7d32';
-    showToast(`✅ تم تطبيق الأسعار لـ ${matchedCount} منتج مؤقتاً`, 'green');
+    showToast(`✅ تم تطبيق أسعار ${matchedCount} منتج مؤقتاً`, 'green');
   } else {
-    summaryEl.innerHTML = `❌ لم يتم مطابقة أي منتج! يرجى التحقق من الأسماء المكتوبة.`;
+    summaryEl.innerHTML = `❌ لم يتم مطابقة أي منتج. جرّب كتابة اسم المنتج كما في المتجر، أو استخدم صيغة (اسم المنتج👉السعر).`;
     summaryEl.style.color = '#d32f2f';
-    showToast(`❌ لم يتم مطابقة أي منتج`, 'red');
+    showToast('❌ لم يتم مطابقة أي منتج', 'red');
   }
 }
 
@@ -1922,14 +1986,18 @@ function addBulkDeliveryCity(type) {
   }
 
   bulkDeliveryCitiesData[type].push({ name, price, type });
+  bulkCitiesDirty = true;
   cityInput.value = '';
   priceInput.value = '';
   renderBulkDeliveryCities(type);
+  updateBulkCitiesStatus();
 }
 
 function removeBulkDeliveryCity(type, index) {
   bulkDeliveryCitiesData[type].splice(index, 1);
+  bulkCitiesDirty = true;
   renderBulkDeliveryCities(type);
+  updateBulkCitiesStatus();
 }
 
 function renderBulkDeliveryCities(type) {
@@ -1969,8 +2037,10 @@ function copyCitiesFromFirstProduct() {
       type: type
     });
   });
+  bulkCitiesDirty = true;
   renderBulkDeliveryCities('cod');
   renderBulkDeliveryCities('prepaid');
+  updateBulkCitiesStatus();
   showToast('✅ تم نسخ مدن التوصيل من المنتج: ' + firstProd.name, 'green');
 }
 
@@ -1995,7 +2065,9 @@ async function confirmBulkUpdates() {
 
   let confirmMsg = `هل أنت متأكد من حفظ التعديلات لـ ${whProds.length} منتج في مستودع "${wh}"؟\n` +
                    `- عدد المنتجات التي ستتغير أسعارها: ${priceChangesCount}\n` +
-                   `- سيتم تطبيق مدن التوصيل الجماعية المحددة على جميع منتجات هذا المستودع.`;
+                   (bulkCitiesDirty
+                     ? '- سيتم تطبيق مدن التوصيل الجماعية على جميع منتجات هذا المستودع.'
+                     : '- مدن التوصيل لن تتغير (لم تعدّلها).');
 
   if (isNoteApplied) {
     confirmMsg += `\n- سيتم تحديث ملحوظة المستودع الجماعية إلى: ${bulkNoteVal ? `"${bulkNoteVal}"` : '(مسح الملحوظة)'}.`;
@@ -2033,9 +2105,11 @@ async function confirmBulkUpdates() {
       needsUpdate = true;
     }
 
-    // 2. Apply bulk delivery cities to all warehouse products
-    data.delivery_cities = finalCities;
-    needsUpdate = true;
+    // 2. Apply bulk delivery cities only when the admin edited them
+    if (bulkCitiesDirty) {
+      data.delivery_cities = finalCities;
+      needsUpdate = true;
+    }
 
     // 3. Apply bulk warehouse note if enabled
     if (bulkTempNote !== null) {

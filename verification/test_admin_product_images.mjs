@@ -11,6 +11,8 @@ mkdirSync(join(root, 'lib'), { recursive: true });
 writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
 copyFileSync('api/admin-products.js', join(root, 'api', 'admin-products.js'));
 copyFileSync('lib/imagekit.js', join(root, 'lib', 'imagekit.js'));
+copyFileSync('lib/price-text.js', join(root, 'lib', 'price-text.js'));
+copyFileSync('lib/groq-prices.js', join(root, 'lib', 'groq-prices.js'));
 
 process.env.SUPABASE_URL = 'https://example.supabase.co';
 process.env.SUPABASE_KEY = 'test-key';
