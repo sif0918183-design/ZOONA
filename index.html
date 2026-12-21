@@ -589,6 +589,7 @@ html, body {
 .order-unread-badge { flex:0 0 auto; width:22px; height:22px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:11px; font-weight:900; color:#fff; background:var(--red); box-shadow:0 0 0 3px rgba(214,0,0,.12); transition:.3s; }
 .order-unread-badge.is-seen { background:#2e7d32; box-shadow:none; }
 .order-card-main { flex:1; display:flex; flex-direction:column; gap:2px; min-width:0; }
+.order-card-title { font-size:13.5px; font-weight:800; color:#1a1a1a; line-height:1.35; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 .order-card-id { font-size:13px; font-weight:800; color:#1a1a1a; direction:ltr; text-align:right; }
 .order-card-meta { font-size:11px; color:#78909c; }
 .order-card-chevron { color:#b0bec5; font-size:12px; transition:transform .25s; }
@@ -3131,8 +3132,13 @@ function invoiceUrl(orderId) {
   return `/p/invoice.html?${params.toString()}`;
 }
 
-function absoluteInvoiceUrl(orderId) {
-  return new URL(invoiceUrl(orderId), window.location.origin).href;
+// The Flutter app only hands links to the system browser when the host differs from
+// the store's own host, so the invoice goes through www (which redirects back here).
+const EXTERNAL_SITE_ORIGIN = 'https://www.zoonasd.com';
+
+function externalInvoiceUrl(orderId) {
+  const params = new URLSearchParams({ order: orderId, uid: getUserId() || '' });
+  return `${EXTERNAL_SITE_ORIGIN}/p/invoice.html?${params.toString()}`;
 }
 
 // Android WebView (the Flutter app) cannot save a generated file, so the invoice
@@ -3147,7 +3153,7 @@ function isEmbeddedApp() {
 }
 
 function openInvoicePage(orderId) {
-  const url = isEmbeddedApp() ? absoluteInvoiceUrl(orderId) : invoiceUrl(orderId);
+  const url = isEmbeddedApp() ? externalInvoiceUrl(orderId) : invoiceUrl(orderId);
   const opened = window.open(url, '_blank');
   if (!opened) {
     window.location.href = url;
@@ -3168,9 +3174,14 @@ function openInvoiceLink(event, orderId) {
 // and only the orders window asks the server for the current statuses.
 const ORDERS_CACHE_TTL = 10 * 60 * 1000;
 
+// A new key on purpose: the old `userOrders` copy came from the retired external API
+// and must not resurface as phantom orders.
+const ORDERS_CACHE_KEY = 'userOrdersV2';
+const ORDERS_CACHE_STAMP = 'userOrdersV2LastUpdate';
+
 function readCachedOrders() {
   try {
-    return JSON.parse(localStorage.getItem('userOrders') || '[]');
+    return JSON.parse(localStorage.getItem(ORDERS_CACHE_KEY) || '[]');
   } catch (e) {
     return [];
   }
@@ -3180,23 +3191,28 @@ async function fetchUserOrders({ force = false } = {}) {
   const userId = getUserId();
   if (!userId) return [];
 
-  const lastUpdate = Number(localStorage.getItem('userOrdersLastUpdate') || 0);
+  const lastUpdate = Number(localStorage.getItem(ORDERS_CACHE_STAMP) || 0);
   if (!force && Date.now() - lastUpdate < ORDERS_CACHE_TTL) {
     return readCachedOrders();
   }
 
   try {
     const response = await fetch(`${ORDERS_API_URL}?action=my_orders&userId=${encodeURIComponent(userId)}`, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(`HTTP ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
 
     const result = await response.json();
     const orders = Array.isArray(result.orders) ? result.orders : [];
-    localStorage.setItem('userOrders', JSON.stringify(orders));
-    localStorage.setItem('userOrdersLastUpdate', Date.now().toString());
+    localStorage.setItem(ORDERS_CACHE_KEY, JSON.stringify(orders));
+    localStorage.setItem(ORDERS_CACHE_STAMP, Date.now().toString());
     return orders;
   } catch (error) {
+    // A rejected request (400) means the cached list is not ours to show either.
     console.error('تعذر جلب الطلبات من الخادم:', error);
-    return readCachedOrders();
+    return error.status === 400 ? [] : readCachedOrders();
   }
 }
 
@@ -3204,24 +3220,35 @@ async function getOrdersWithCache({ force = false } = {}) {
   return fetchUserOrders({ force });
 }
 
+function escapeOrderText(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function orderCardHtml(order) {
   const status = orderStatus(order);
   const unread = isOrderUnread(order);
   const products = Array.isArray(order.products) ? order.products : [];
   const productsText = products.length
-    ? products.map(product => `${product.product_name} ×${product.quantity}`).join('، ')
+    ? products.map(product => `${escapeOrderText(product.product_name)} ×${product.quantity}`).join('، ')
     : 'لا توجد منتجات';
   const paymentText = order.payment_type === 'prepaid' ? 'دفع مقدم' : 'الدفع عند الاستلام';
   const cities = order.city || 'غير محدد';
   const orderId = String(order.order_id || '');
+  const title = products.length
+    ? `${escapeOrderText(products[0].product_name)}${products.length > 1 ? ` +${products.length - 1}` : ''}`
+    : 'طلب بدون أصناف';
 
   return `
     <article class="order-card ${unread ? 'is-unread' : 'is-read'}" data-order="${orderId}">
       <button type="button" class="order-card-head" onclick="toggleOrderDetails('${orderId}')">
         <span class="order-unread-badge ${unread ? 'is-new' : 'is-seen'}">1</span>
         <span class="order-card-main">
-          <span class="order-card-id">${orderId}</span>
-          <span class="order-card-meta">${formatOrderDate(order.created_at)} · ${products.length} منتج</span>
+          <span class="order-card-title">${title}</span>
+          <span class="order-card-meta">${orderId} · ${formatOrderDate(order.created_at)}</span>
         </span>
         <span class="orders-status-badge ${orderStatusClass(status)}">${getStatusText(status)}</span>
         <i class="fas fa-chevron-down order-card-chevron"></i>

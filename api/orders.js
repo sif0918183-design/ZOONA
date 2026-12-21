@@ -196,7 +196,12 @@ export default async function handler(req, res) {
   // Check if origin starts with any allowed origin
   const isAllowed = allowedOrigins.some(allowed => origin === allowed || origin.startsWith(allowed + "/"));
 
-  if (!isAllowed && origin) {
+  // The read-only order lookups are scoped by a capability token (user id / order id)
+  // and are opened from the system browser, in-app WebViews and share links, where the
+  // referer is often absent or foreign. They must not fail the origin check.
+  const isOrderLookup = /[?&]action=(?:my_orders|order_invoice)(?:&|$)/.test(req.url || '');
+
+  if (!isAllowed && origin && !isOrderLookup) {
     return res.status(403).json({ error: 'Access denied. Invalid origin.' });
   }
 

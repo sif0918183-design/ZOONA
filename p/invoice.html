@@ -145,6 +145,47 @@
     .support strong { font-size: 13px; font-weight: 800; direction: ltr; }
     .thanks { font-size: 12.5px; font-weight: 800; color: var(--red); }
 
+    .embed-banner {
+      max-width: 820px;
+      margin: 0 auto 12px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      background: #fff8e1;
+      border: 1px solid #ffe0a3;
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 12px;
+      color: #7a5c00;
+      line-height: 1.7;
+    }
+    .embed-banner[hidden] { display: none; }
+    .embed-banner strong { display: block; color: #5d4500; font-size: 13px; margin-bottom: 2px; }
+    .embed-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    .embed-actions button {
+      border: 1px solid #ffd479;
+      background: #fff;
+      color: #6d4f00;
+      border-radius: 9px;
+      padding: 7px 12px;
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .retry-btn {
+      margin-top: 16px;
+      border: none;
+      border-radius: 10px;
+      background: var(--red);
+      color: #fff;
+      padding: 10px 18px;
+      font-family: var(--font);
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
     .state { padding: 60px 28px; text-align: center; color: var(--muted); }
     .state h2 { color: var(--ink); font-size: 17px; margin: 0 0 8px; }
     .state p { font-size: 13px; margin: 4px 0; }
@@ -177,6 +218,17 @@
     <p class="hint" id="toolbarHint">هذه فاتورة مبدئية رسمية لطلبك، وليست إيصال دفع.</p>
   </div>
 
+  <div class="embed-banner" id="embedBanner" hidden>
+    <div>
+      <strong>أنت داخل التطبيق</strong>
+      لتحميل ملف الفاتورة افتحها في متصفح الجوال، ثم اضغط «تحميل الفاتورة PDF».
+      <div class="embed-actions">
+        <button type="button" id="openExternalBtn">فتح في المتصفح</button>
+        <button type="button" id="copyLinkBtn">نسخ رابط الفاتورة</button>
+      </div>
+    </div>
+  </div>
+
   <main class="sheet" id="sheet">
     <div class="state" id="stateBox">
       <div class="spinner"></div>
@@ -199,6 +251,7 @@
 
     const params = new URLSearchParams(window.location.search);
     const orderId = (params.get('order') || '').trim();
+    // The order id alone is enough; the user id is only an extra check when present.
     const userId = (params.get('uid') || localStorage.getItem('zoonaUserId') || '').trim();
 
     const sheet = document.getElementById('sheet');
@@ -229,17 +282,20 @@
       return order.payment_type === 'prepaid' ? 'دفع مقدم' : 'الدفع عند الاستلام';
     }
 
-    function renderError(title, message) {
+    function renderError(title, message, { retry = true } = {}) {
       sheet.innerHTML = `
         <div class="state">
           <h2>${escapeHtml(title)}</h2>
           <p>${escapeHtml(message)}</p>
-          <p>للمساعدة تواصل مع فريق الدعم: <a href="tel:${SUPPORT.phone}">${SUPPORT.phone}</a> أو
+          ${retry ? '<button type="button" class="retry-btn" id="retryBtn">إعادة المحاولة</button>' : ''}
+          <p style="margin-top:16px;">للمساعدة تواصل مع فريق الدعم: <a href="tel:${SUPPORT.phone}">${SUPPORT.phone}</a> أو
              <a href="mailto:${SUPPORT.email}">${SUPPORT.email}</a></p>
         </div>`;
       downloadBtn.disabled = true;
       printBtn.disabled = true;
       document.getElementById('toolbarHint').textContent = 'لم نتمكن من تحميل الفاتورة.';
+      const retryBtn = document.getElementById('retryBtn');
+      if (retryBtn) retryBtn.addEventListener('click', loadInvoice);
     }
 
     function renderInvoice(order) {
@@ -341,27 +397,104 @@
       printBtn.disabled = false;
     }
 
+    // A cold serverless function occasionally answers 5xx; one quiet retry fixes it.
+    async function fetchWithRetry(url, attempts = 2) {
+      let lastError;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        try {
+          const response = await fetch(url, { cache: 'no-store' });
+          if (response.status < 500 || attempt === attempts - 1) return response;
+          lastError = new Error(`HTTP ${response.status}`);
+        } catch (error) {
+          lastError = error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+      throw lastError;
+    }
+
     async function loadInvoice() {
-      if (!orderId) return renderError('رقم الطلب غير موجود', 'افتح الفاتورة من نافذة «طلباتي» أو من صفحة تأكيد الطلب.');
-      if (!userId) return renderError('تعذر التحقق من الطلب', 'افتح الفاتورة من نفس الجهاز الذي سجلت منه الطلب.');
+      if (!orderId) {
+        return renderError('رقم الطلب غير موجود', 'افتح الفاتورة من نافذة «طلباتي» أو من صفحة تأكيد الطلب.', { retry: false });
+      }
+
+      const query = `action=order_invoice&orderId=${encodeURIComponent(orderId)}`
+        + (userId ? `&userId=${encodeURIComponent(userId)}` : '');
 
       try {
-        const response = await fetch(
-          `/api/orders?action=order_invoice&orderId=${encodeURIComponent(orderId)}&userId=${encodeURIComponent(userId)}`,
-          { cache: 'no-store' }
-        );
-        if (response.status === 404) return renderError('لم نعثر على هذا الطلب', 'تأكد من فتح الفاتورة من نفس الجهاز الذي سجلت منه الطلب.');
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const response = await fetchWithRetry(`/api/orders?${query}`);
+
+        if (response.status === 404) {
+          return renderError('لم نعثر على هذا الطلب', 'تأكد من فتح رابط الفاتورة الصحيح لطلبك.');
+        }
+        if (response.status === 400) {
+          return renderError('رابط الفاتورة غير صالح', 'افتح الفاتورة من نافذة «طلباتي» مرة أخرى.', { retry: false });
+        }
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
         const data = await response.json();
-        if (!data.order) return renderError('لم نعثر على هذا الطلب', 'حاول التحديث أو تواصل مع الدعم.');
+        if (!data.order) {
+          return renderError('لم نعثر على هذا الطلب', 'حاول التحديث أو تواصل مع الدعم.');
+        }
         renderInvoice(data.order);
       } catch (error) {
         console.error('[Invoice] Load failed:', error);
-        renderError('تعذر تحميل الفاتورة', 'تحقق من الاتصال بالإنترنت ثم أعد المحاولة.');
+        renderError('تعذر تحميل الفاتورة', `تعذر الوصول إلى الخادم (${error.message}). تحقق من الاتصال ثم أعد المحاولة.`);
       }
     }
 
+    // ── Inside the Android WebView the file never reaches the downloads folder ──
+    function isEmbeddedApp() {
+      const ua = navigator.userAgent || '';
+      return /\bwv\b/.test(ua)
+        || /Android.*Version\/[\d.]+.*Chrome/.test(ua)
+        || /FBAN|FBAV|Instagram|Line\//.test(ua)
+        || Boolean(window.ReactNativeWebView)
+        || Boolean(window.FlutterBridge);
+    }
+
+    function externalInvoiceUrl() {
+      // A different host is what makes the app treat the link as external and hand it
+      // to the system browser, where the PDF can actually be saved.
+      return `https://www.zoonasd.com/p/invoice.html?${params.toString()}`;
+    }
+
+    function setupEmbeddedBanner() {
+      if (!isEmbeddedApp()) return;
+      const banner = document.getElementById('embedBanner');
+      banner.hidden = false;
+
+      document.getElementById('openExternalBtn').addEventListener('click', () => {
+        window.open(externalInvoiceUrl(), '_blank');
+      });
+
+      document.getElementById('copyLinkBtn').addEventListener('click', async () => {
+        const link = externalInvoiceUrl();
+        try {
+          await navigator.clipboard.writeText(link);
+        } catch (error) {
+          const field = document.createElement('textarea');
+          field.value = link;
+          document.body.appendChild(field);
+          field.select();
+          document.execCommand('copy');
+          field.remove();
+        }
+        document.getElementById('copyLinkBtn').textContent = 'تم نسخ الرابط ✓';
+      });
+    }
+
     downloadBtn.addEventListener('click', async () => {
+      if (isEmbeddedApp()) {
+        const banner = document.getElementById('embedBanner');
+        banner.hidden = false;
+        banner.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('toolbarHint').textContent = 'داخل التطبيق لا يمكن حفظ الملف: اضغط «فتح في المتصفح» ثم حمّل الفاتورة من هناك.';
+        return;
+      }
+
       const label = downloadBtn.textContent;
       downloadBtn.disabled = true;
       downloadBtn.textContent = 'جاري إنشاء الملف…';
@@ -399,6 +532,7 @@
 
     printBtn.addEventListener('click', () => window.print());
 
+    setupEmbeddedBanner();
     loadInvoice();
   </script>
 </body>

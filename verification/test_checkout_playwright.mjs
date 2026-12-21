@@ -168,7 +168,8 @@ try {
   await page.waitForSelector('#checkoutPriceNotice', { state: 'visible', timeout: 15000 });
   assert.equal(await page.evaluate(() => isEmbeddedApp()), true, 'the WebView is detected');
   const webviewInvoiceUrl = await page.evaluate(() => invoicePageUrl('ZOONA-TEST-1'));
-  assert.match(webviewInvoiceUrl, new RegExp(`^${BASE}/p/invoice\\.html\\?order=ZOONA-TEST-1&uid=USER-`), 'absolute URL for the external browser');
+  // A different host is what makes the app open the link in the system browser.
+  assert.match(webviewInvoiceUrl, /^https:\/\/www\.zoonasd\.com\/p\/invoice\.html\?order=ZOONA-TEST-1&uid=USER-/, 'external host for the system browser');
   await page.close();
 
   // 3) Out-of-stock items block the submit button.

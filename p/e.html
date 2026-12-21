@@ -2416,7 +2416,10 @@
                 uid: localStorage.getItem('zoonaUserId') || ''
             });
             const relative = `/p/invoice.html?${params.toString()}`;
-            return isEmbeddedApp() ? new URL(relative, window.location.origin).href : relative;
+            if (!isEmbeddedApp()) return relative;
+            // The app only opens links whose host differs from the store's own host in
+            // the system browser, so the invoice goes through www (which redirects back).
+            return `https://www.zoonasd.com${relative}`;
         }
 
         function openInvoicePage(orderId) {

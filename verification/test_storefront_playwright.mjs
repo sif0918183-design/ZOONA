@@ -415,6 +415,10 @@ try {
   assert.equal(redColor, 'rgb(211, 47, 47)', 'brand red');
 
   // The status comes straight from the database, not from a local timer.
+  // The card title is the product the customer ordered, not the order code.
+  assert.equal(await firstOrderCard.locator('.order-card-title').innerText(), 'شاشة دانسات 32 بوصة');
+  assert.match(await firstOrderCard.locator('.order-card-meta').innerText(), /ZOONA-1766000000001-AAAAA/);
+  assert.equal(await page.locator('.order-card').nth(1).locator('.order-card-title').innerText(), 'باور بانك NST');
   assert.equal(await page.locator('.order-card').nth(1).locator('.orders-status-badge').innerText(), 'تم الشحن');
   assert.equal(await firstOrderCard.locator('.orders-status-badge').innerText(), 'جديد');
 
@@ -459,6 +463,14 @@ try {
   assert.equal(await invoicePage.locator('.brand-logo').getAttribute('src'), '/assets/splash-logo.png');
   assert.equal(await invoicePage.locator('#downloadBtn').isDisabled(), false);
   await invoicePage.close();
+
+  // 13b) The invoice still opens without the user id, as it does in the system browser.
+  const anonymousInvoice = await newPage(browser, [], ORDERS);
+  await anonymousInvoice.goto(`${BASE}/p/invoice.html?order=ZOONA-1766000000001-AAAAA`, { waitUntil: 'domcontentloaded' });
+  await anonymousInvoice.waitForSelector('.sheet-head', { timeout: 15000 });
+  assert.match(await anonymousInvoice.locator('#sheet').innerText(), /ZOONA-1766000000001-AAAAA/);
+  assert.equal(await anonymousInvoice.locator('#embedBanner').isVisible(), false, 'no app banner in a browser');
+  await anonymousInvoice.close();
 
   // 14) An unknown order shows the support fallback instead of a broken invoice.
   const missingInvoice = await newPage(browser, [], ORDERS);

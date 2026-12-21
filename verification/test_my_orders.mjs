@@ -138,6 +138,20 @@ assert.equal(invoice.body.order.order_id, 'ZOONA-1700000000001-ABCDE');
 assert.equal(invoice.body.order.total_amount, 637000);
 assert.equal(invoice.body.order.shipping_cost, 4000);
 
+// The system browser has no app user id: the order id alone must be enough.
+const invoiceWithoutUid = await call('action=order_invoice&orderId=ZOONA-1700000000001-ABCDE');
+assert.equal(invoiceWithoutUid.statusCode, 200);
+assert.equal(invoiceWithoutUid.body.order.order_id, 'ZOONA-1700000000001-ABCDE');
+
+// A stale legacy id from an older storefront still works.
+const legacyUser = await call('action=my_orders&userId=user-legacy123');
+assert.equal(legacyUser.statusCode, 200);
+
+// Filter injection is rejected before it reaches Supabase.
+const injection = await call('action=my_orders&userId=USER-X)%20or%20(user_id.neq.');
+assert.equal(injection.statusCode, 400);
+assert.equal(injection.body.error, 'INVALID_USER_ID');
+
 const notFound = await call(`action=order_invoice&orderId=ZOONA-9999-MISSING&userId=${USER_ID}`);
 assert.equal(notFound.statusCode, 404);
 assert.equal(notFound.body.error, 'ORDER_NOT_FOUND');
