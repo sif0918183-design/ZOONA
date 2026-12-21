@@ -533,8 +533,9 @@
     if (!data.products.length) { ctx.textAlign = 'center'; ctx.fillStyle = MUTED; ctx.font = font(13, 500); ctx.fillText('لا توجد منتجات مسجلة', width / 2, y + 30); y += 48; }
     data.products.forEach((item) => {
       ctx.font = font(14, 800);
-      const rowTop = y, lines = wrapText(ctx, item.name, colW - 24, 2), rowH = Math.max(56, lines.length * 19 + 26);
+      const rowTop = y, lines = wrapText(ctx, item.name, colW - 24, 2), rowH = Math.max(68, lines.length * 19 + 30);
       ctx.textAlign = 'right'; ctx.fillStyle = INK; ctx.font = font(14, 800); lines.forEach((line, i) => ctx.fillText(line, right - 10, rowTop + 22 + i * 19));
+      ctx.textAlign = 'right'; ctx.fillStyle = MUTED; ctx.font = font(10.5, 500); ctx.fillText('سعر الوحدة: ' + money(item.price), right - 10, rowTop + 22 + lines.length * 19);
       ctx.textAlign = 'left'; ctx.fillStyle = MUTED; ctx.font = font(11.5, 600); ctx.fillText('× ' + num(item.quantity), pad + 12, rowTop + 22);
       ctx.fillStyle = INK; ctx.font = font(13, 900); ctx.fillText(money(item.price * item.quantity), pad + 12, rowTop + 42);
       y += rowH; ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(right, y); ctx.stroke(); y += 4;
