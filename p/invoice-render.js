@@ -939,38 +939,18 @@
     clearOverlays();
     const overlay = document.createElement('div');
     overlay.className = 'zi-overlay';
+    overlay.classList.add('zi-capture-overlay');
     overlay.innerHTML = `
-      <div class="zi-viewer">
-        <div class="zi-viewer-bar">
-          <span class="zi-viewer-title">فاتورة <b>${data.id}</b></span>
-          <div class="zi-viewer-actions">
-            <button type="button" class="zi-icon" data-zoom="out" aria-label="تصغير">−</button>
-            <button type="button" class="zi-icon" data-zoom="in" aria-label="تكبير">+</button>
-            <button type="button" class="zi-close" aria-label="إغلاق">✕</button>
-          </div>
-        </div>
-        <div class="zi-viewer-body"><div class="zi-loading">جاري تجهيز الصورة…</div></div>
-        <div class="zi-viewer-foot">
-          <span>التقط صورة للشاشة لحفظ نسخة من الفاتورة.</span>
-          <a class="zi-save" download="${data.id || 'ZOONA-invoice'}.png" href="#" hidden>حفظ الصورة</a>
-        </div>
+      <div class="zi-viewer zi-capture-viewer" role="dialog" aria-modal="true" aria-label="فاتورة الطلب">
+        <button type="button" class="zi-close zi-capture-close" aria-label="إغلاق الفاتورة">✕</button>
+        <div class="zi-viewer-body zi-capture-body"><div class="zi-loading">جاري تجهيز الفاتورة…</div></div>
       </div>`;
     document.body.appendChild(overlay);
 
     const body = overlay.querySelector('.zi-viewer-body');
-    let zoom = 1;
-
     overlay.querySelector('.zi-close').addEventListener('click', () => closeOverlay(overlay));
     overlay.addEventListener('click', (event) => {
       if (event.target === overlay) closeOverlay(overlay);
-    });
-    overlay.querySelectorAll('[data-zoom]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const step = button.dataset.zoom === 'in' ? 0.5 : -0.5;
-        zoom = Math.min(3, Math.max(1, zoom + step));
-        const image = body.querySelector('img');
-        if (image) image.style.width = `${zoom * 100}%`;
-      });
     });
 
     const layout = global.innerWidth && global.innerWidth >= 760 ? 'a4' : 'mobile';
@@ -981,12 +961,12 @@
         const image = new Image();
         image.src = url;
         image.alt = `فاتورة ${data.id}`;
-        image.style.width = '100%';
+        image.className = 'zi-capture-image';
+        image.style.width = 'auto';
+        image.style.height = 'auto';
+        image.style.maxWidth = '100%';
+        image.style.maxHeight = '100%';
         body.appendChild(image);
-
-        const save = overlay.querySelector('.zi-save');
-        save.href = url;
-        save.hidden = false;
       })
       .catch((error) => {
         console.error('[Invoice] Image failed:', error);
@@ -1067,6 +1047,12 @@
     .zi-cancel { width:100%; border:none; background:#f4f6f9; color:#546e7a; border-radius:12px; padding:12px; font-family:inherit; font-size:13.5px; font-weight:800; cursor:pointer; }
 
     .zi-viewer { background:#0f1519; border-radius:16px; width:100%; max-width:900px; height:100%; max-height:96vh; display:flex; flex-direction:column; overflow:hidden; }
+    /* Screenshot-first invoice viewer: one fixed viewport, no internal scrolling or chrome. */
+    .zi-capture-overlay { padding:0; background:#20242a; }
+    .zi-capture-viewer { position:relative; width:100%; max-width:none; height:100%; height:100dvh; max-height:none; border-radius:0; background:#20242a; }
+    .zi-capture-body { flex:1; min-height:0; width:100%; height:100%; overflow:hidden; padding:env(safe-area-inset-top) 10px env(safe-area-inset-bottom); box-sizing:border-box; background:#20242a; align-items:center; justify-content:center; }
+    .zi-capture-image { display:block; object-fit:contain; max-width:100%; max-height:100%; width:auto; height:auto; border-radius:12px; box-shadow:0 12px 36px rgba(0,0,0,.24); }
+    .zi-capture-close { position:absolute; z-index:2; top:calc(env(safe-area-inset-top) + 10px); left:12px; background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.3); }
     .zi-viewer-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; background:#16202a; color:#fff; font-size:12.5px; }
     .zi-viewer-title b { font-weight:800; }
     .zi-viewer-actions { display:flex; gap:6px; }
