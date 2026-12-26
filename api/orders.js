@@ -921,11 +921,17 @@ export default async function handler(req, res) {
       }
       if (baseTable === 'clicks' && req.method === 'POST' && affiliateSession && SERVICE_KEY) {
         try {
-          await fetch(`${SUPABASE_URL}/rest/v1/affiliate_users?affiliate_id=eq.${encodeURIComponent(affiliateSession.affiliateId)}`, {
-            method: 'PATCH',
-            headers: { 'apikey': SERVICE_KEY, 'Authorization': `Bearer ${SERVICE_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
-            body: JSON.stringify({ total_clicks: (Number(req.body.total_clicks) || 0) + 1, updated_at: new Date().toISOString() })
-          });
+          const userUrl = `${SUPABASE_URL}/rest/v1/affiliate_users?affiliate_id=eq.${encodeURIComponent(affiliateSession.affiliateId)}&select=total_clicks`;
+          const userRes = await fetch(userUrl, { headers: { 'apikey': SERVICE_KEY, 'Authorization': `Bearer ${SERVICE_KEY}` } });
+          if (userRes.ok) {
+            const users = await userRes.json();
+            const current = Number(users && users[0] && users[0].total_clicks) || 0;
+            await fetch(`${SUPABASE_URL}/rest/v1/affiliate_users?affiliate_id=eq.${encodeURIComponent(affiliateSession.affiliateId)}`, {
+              method: 'PATCH',
+              headers: { 'apikey': SERVICE_KEY, 'Authorization': `Bearer ${SERVICE_KEY}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+              body: JSON.stringify({ total_clicks: current + 1, updated_at: new Date().toISOString() })
+            });
+          }
         } catch (counterError) {
           console.error('[Affiliate-Click] counter update failed:', counterError.message);
         }
