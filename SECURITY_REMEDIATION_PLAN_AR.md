@@ -1,5 +1,7 @@
 # ZOONA security remediation — staged plan
 
+> Preview trigger: this documentation-only commit is intended to retrigger the Vercel Preview check after the repository visibility change. It does not alter application behavior or database state.
+
 ## Verified production findings (read-only audit)
 
 - `public.products`: RLS is enabled, but live policies include unrestricted INSERT, UPDATE, and DELETE for `public`; anon and authenticated also currently have direct DML grants.
