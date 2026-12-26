@@ -176,7 +176,7 @@ assert.equal(forwarded.length, 0);
 
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { password: 'admin-reset' }, 'admin-pass');
 assert.equal(res.statusCode, 200, 'the admin password reset must reach Supabase');
-assert.match(JSON.parse(forwarded[forwarded.length - 1].body).password, /^scrypt\\$/,
+assert.match(JSON.parse(forwarded[forwarded.length - 1].body).password, /^scrypt\$/,
   'admin password resets must be hashed before reaching Supabase');
 
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { password: 'hijacked' }, 'wrong-admin');
@@ -225,7 +225,7 @@ assert.equal(res.body.success, true);
 
 const passwordPatch = forwarded.find((call) => call.method === 'PATCH' && call.href.includes('affiliate_users'));
 assert.ok(passwordPatch, 'the new password must be written to Supabase');
-assert.match(JSON.parse(passwordPatch.body).password, /^scrypt\\$/,
+assert.match(JSON.parse(passwordPatch.body).password, /^scrypt\$/,
   'password changes must store a scrypt hash, not plaintext');
 
 res = await request('/api/orders?action=change_affiliate_password', 'POST', {
@@ -278,7 +278,7 @@ assert.equal(res.body.success, true);
 
 const insert = forwarded.find((call) => call.method === 'POST' && call.href.endsWith('/rest/v1/affiliate_users'));
 assert.ok(insert, 'the new marketer must be inserted');
-assert.match(JSON.parse(insert.body).password, /^scrypt\\$/,
+assert.match(JSON.parse(insert.body).password, /^scrypt\$/,
   'registration must store a scrypt hash, not plaintext');
 assert.equal('password' in res.body.affiliate, false, 'registration must not return password material');
 assert.match(res.headers['Set-Cookie'] || '', /HttpOnly; Secure; SameSite=Lax/,
