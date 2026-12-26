@@ -1646,30 +1646,12 @@
             const currentAffiliateId = getAffiliateId();
             if (currentAffiliateId !== 'direct') {
                 try {
-                    const today = new Date().toISOString().split('T')[0];
-                    const clicks = await callSupabase(`affiliate_clicks?select=*&affiliate_id=eq.${currentAffiliateId}&click_date=eq.${today}`);
-                    const existingClick = clicks && clicks.length > 0 ? clicks[0] : null;
-                    if (existingClick) {
-                        await callSupabase(`affiliate_clicks?id=eq.${existingClick.id}`, {
-                            method: 'PATCH',
-                            body: JSON.stringify({
-                                click_count: existingClick.click_count + 1,
-                                updated_at: new Date().toISOString()
-                            })
-                        });
-                    } else {
-                        await callSupabase('affiliate_clicks', {
-                            method: 'POST',
-                            body: JSON.stringify([{
-                                affiliate_id: currentAffiliateId,
-                                click_date: today,
-                                click_count: 1,
-                                created_at: new Date().toISOString(),
-                                updated_at: new Date().toISOString()
-                            }])
-                        });
-                    }
-                    console.log('✅ تم تتبع نقرة المسوق بنجاح');
+                    const response = await fetch('/api/orders?action=record_affiliate_click', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ affiliateId: currentAffiliateId })
+                    });
+                    if (!response.ok) throw new Error('تعذّر تسجيل نقرة المسوق');
                 } catch (error) {
                     console.error('❌ خطأ في تتبع النقرة:', error);
                 }
@@ -1860,14 +1842,7 @@
                 paymentType: data.payment_type
             };
 
-            if (orderData.affiliateId && orderData.affiliateId !== 'direct') {
-                saveAffiliateData(serverOrder).catch(err => {
-                    console.error('❌ خطأ غير حرج في حفظ بيانات المسوق:', err);
-                });
-                updateAffiliateStats(orderData.affiliateId).catch(err => {
-                    console.error('❌ خطأ غير حرج في تحديث إحصائيات المسوق:', err);
-                });
-            }
+            // Affiliate attribution and commission are recorded atomically by the server-side checkout flow.
 
             return { success: true, orderId: data.order_id, serverOrder, quote: data };
         }
