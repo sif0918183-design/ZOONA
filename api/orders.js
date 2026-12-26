@@ -349,6 +349,72 @@ export default async function handler(req, res) {
     return res.status(200).json({ success: true });
   }
 
+  // Public storefront referral tracking. The server validates the affiliate and
+  // derives all stored ownership/counters; the browser cannot write affiliate tables.
+  if (action === 'record_affiliate_click') {
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const affiliateId = String(body.affiliateId || '').trim();
+    if (!/^[a-z0-9_-]{1,64}$/i.test(affiliateId) || affiliateId.toLowerCase() === 'direct') {
+      return res.status(400).json({ error: 'معرّف المسوق غير صالح' });
+    }
+    if (!SUPABASE_URL || !SERVICE_KEY) {
+      return res.status(503).json({ error: 'خدمة تتبع المسوقين غير مهيأة بأمان' });
+    }
+    if (!allowAffiliateClick(req, affiliateId)) {
+      return res.status(429).json({ error: 'تم تجاوز عدد تسجيل النقرات مؤقتاً، حاول بعد دقيقة' });
+    }
+    try {
+      const headers = { apikey: SERVICE_KEY, Authorization: 'Bearer ' + SERVICE_KEY, 'Content-Type': 'application/json' };
+      const userUrl = `${SUPABASE_URL}/rest/v1/affiliate_users?affiliate_id=eq.${encodeURIComponent(affiliateId)}&select=affiliate_id,status,total_clicks`;
+      const userRes = await fetch(userUrl, { headers });
+      if (!userRes.ok) {
+        console.error('[Affiliate-Click] affiliate lookup failed:', userRes.status);
+        return res.status(503).json({ error: 'تعذّر التحقق من رابط المسوق' });
+      }
+      const users = await userRes.json();
+      const user = Array.isArray(users) ? users[0] : null;
+      if (!user || user.status === 'inactive') return res.status(404).json({ error: 'رابط المسوق غير متاح' });
+
+      const today = new Date().toISOString().slice(0, 10);
+      const clickUrl = `${SUPABASE_URL}/rest/v1/affiliate_clicks?affiliate_id=eq.${encodeURIComponent(affiliateId)}&click_date=eq.${today}&select=id,click_count`;
+      const clickRes = await fetch(clickUrl, { headers });
+      if (!clickRes.ok) {
+        console.error('[Affiliate-Click] daily click lookup failed:', clickRes.status);
+        return res.status(503).json({ error: 'تعذّر تسجيل النقرة' });
+      }
+      const rows = await clickRes.json();
+      const existing = Array.isArray(rows) ? rows[0] : null;
+      const writeUrl = existing
+        ? `${SUPABASE_URL}/rest/v1/affiliate_clicks?id=eq.${encodeURIComponent(existing.id)}`
+        : `${SUPABASE_URL}/rest/v1/affiliate_clicks`;
+      const writeRes = await fetch(writeUrl, {
+        method: existing ? 'PATCH' : 'POST',
+        headers: { ...headers, Prefer: 'return=minimal' },
+        body: JSON.stringify(existing
+          ? { click_count: (Number(existing.click_count) || 0) + 1, updated_at: new Date().toISOString() }
+          : [{ affiliate_id: affiliateId, click_date: today, click_count: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }])
+      });
+      if (!writeRes.ok) {
+        console.error('[Affiliate-Click] daily click write failed:', writeRes.status, await writeRes.text().catch(() => ''));
+        return res.status(503).json({ error: 'تعذّر تسجيل النقرة' });
+      }
+
+      const totalClicks = (Number(user.total_clicks) || 0) + 1;
+      const counterRes = await fetch(`${SUPABASE_URL}/rest/v1/affiliate_users?affiliate_id=eq.${encodeURIComponent(affiliateId)}`, {
+        method: 'PATCH',
+        headers: { ...headers, Prefer: 'return=minimal' },
+        body: JSON.stringify({ total_clicks: totalClicks, updated_at: new Date().toISOString() })
+      });
+      if (!counterRes.ok) console.error('[Affiliate-Click] counter update failed:', counterRes.status);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).json({ success: true });
+    } catch (error) {
+      console.error('[Affiliate-Click] tracking error:', error.message);
+      return res.status(500).json({ error: 'تعذّر تسجيل النقرة' });
+    }
+  }
+
   // Specialized Actions: Affiliate Login and Password Change
   if (action === 'login_affiliate' || action === 'change_affiliate_password') {
     if (req.method !== 'POST') {
@@ -972,6 +1038,11 @@ export default async function handler(req, res) {
 
   // Use the service-role key only after the admin password has been verified.
   // Public storefront requests continue using the anon key.
+  if (adminAuthorized && baseTable === 'affiliate_users' && req.method === 'PATCH' &&
+      req.body && typeof req.body === 'object' && req.body.password !== undefined) {
+    req.body = { ...req.body, password: await hashAffiliatePassword(String(req.body.password)) };
+  }
+
   const proxyKey = (adminAuthorized || affiliateSession) && SERVICE_KEY ? SERVICE_KEY : SUPABASE_KEY;
 
   // Proceed with the actual request
@@ -1007,7 +1078,7 @@ export default async function handler(req, res) {
     if (contentType && contentType.includes('application/json')) {
       let data = await response.json();
       // Passwords never leave the server for a public caller, whatever the select list says.
-      if (baseTable === 'affiliate_users' && !adminAuthorized && Array.isArray(data)) {
+      if (baseTable === 'affiliate_users' && Array.isArray(data)) {
         data = data.map((row) => {
           if (!row || typeof row !== 'object') return row;
           const { password, ...rest } = row;
