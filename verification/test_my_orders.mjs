@@ -138,10 +138,10 @@ assert.equal(invoice.body.order.order_id, 'ZOONA-1700000000001-ABCDE');
 assert.equal(invoice.body.order.total_amount, 637000);
 assert.equal(invoice.body.order.shipping_cost, 4000);
 
-// The system browser has no app user id: the order id alone must be enough.
+// A reference number alone must never disclose an invoice.
 const invoiceWithoutUid = await call('action=order_invoice&orderId=ZOONA-1700000000001-ABCDE');
-assert.equal(invoiceWithoutUid.statusCode, 200);
-assert.equal(invoiceWithoutUid.body.order.order_id, 'ZOONA-1700000000001-ABCDE');
+assert.equal(invoiceWithoutUid.statusCode, 401);
+assert.equal(invoiceWithoutUid.body.error, 'ORDER_ACCESS_REQUIRED');
 
 // A stale legacy id from an older storefront still works.
 const legacyUser = await call('action=my_orders&userId=user-legacy123');
@@ -163,5 +163,14 @@ assert.equal(badOrderId.body.error, 'INVALID_ORDER_ID');
 const badMethod = makeRes();
 await handler({ method: 'POST', url: `/api/orders?action=my_orders&userId=${USER_ID}`, headers: { host: 'localhost' }, body: {} }, badMethod);
 assert.equal(badMethod.statusCode, 405, 'order history is read-only');
+
+// Generic proxy reads of customer/order tables require administrator verification.
+const directOrdersRead = await call('endpoint=orders%3Fselect%3D*');
+assert.equal(directOrdersRead.statusCode, 401);
+assert.equal(directOrdersRead.body.error, 'Admin password required for this operation');
+
+const directOrderProductsRead = await call('endpoint=order_products%3Fselect%3D*');
+assert.equal(directOrderProductsRead.statusCode, 401);
+assert.equal(directOrderProductsRead.body.error, 'Admin password required for this operation');
 
 console.log('my orders endpoint tests passed');
