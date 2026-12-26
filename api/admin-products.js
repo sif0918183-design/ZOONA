@@ -232,6 +232,13 @@ export default async function handler(req, res) {
   // 4. Server-side Authorization for Admin Actions
   const isWriteOp = ['POST', 'PATCH', 'DELETE'].includes(req.method);
   if (isWriteOp) {
+    // Product writes must never fall back to the browser anon key after the
+    // database migration revokes direct browser-role DML privileges.
+    if (!SERVICE_KEY) {
+      console.error('[Admin-Products] SUPABASE_SERVICE_ROLE_KEY is required for product writes.');
+      return res.status(503).json({ error: 'خدمة إدارة المنتجات غير مهيأة بأمان؛ يرجى التواصل مع الدعم' });
+    }
+
     let adminPassword = req.query.adminPassword;
 
     // Try to get password from body if not in query
@@ -251,7 +258,7 @@ export default async function handler(req, res) {
     const hashedProvided = crypto.createHash('sha256').update(adminPassword).digest('hex');
 
     // Verify hashed password against DB using Service Role Key
-    const key = SERVICE_KEY || SUPABASE_KEY;
+    const key = SERVICE_KEY;
     const authUrl = `${SUPABASE_URL}/rest/v1/admin_settings?key=eq.admin_password&select=value`;
     const authResponse = await fetch(authUrl, {
       headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
@@ -333,7 +340,7 @@ export default async function handler(req, res) {
     if (req.method === 'POST' && bulkActions.includes(action)) {
       const payload = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
       const warehouse = payload.warehouse ? String(payload.warehouse).trim() : null;
-      const rpcKey = SERVICE_KEY || SUPABASE_KEY;
+      const rpcKey = SERVICE_KEY;
 
       const callRpc = async (fn, args) => {
         const rpcRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
@@ -390,7 +397,7 @@ export default async function handler(req, res) {
       }
     }
 
-    const dbKey = SERVICE_KEY || SUPABASE_KEY;
+    const dbKey = isWriteOp ? SERVICE_KEY : (SERVICE_KEY || SUPABASE_KEY);
     let fetchUrl = '';
     let fetchOptions = {
       method: req.method,
