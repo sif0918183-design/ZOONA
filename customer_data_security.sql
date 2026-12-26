@@ -8,10 +8,9 @@ BEGIN;
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.order_products ENABLE ROW LEVEL SECURITY;
 
--- Remove every permissive policy that grants anon/PUBLIC access. PostgreSQL
--- combines permissive policies with OR, so adding a restrictive policy alone
--- does not neutralize an older "Public Access" policy.
-DO $$
+-- Remove every existing policy, including broad authenticated/admin policies.
+-- Server-side Vercel routes use service_role after checking administrator access.
+DO $
 DECLARE
   policy_row RECORD;
 BEGIN
@@ -20,10 +19,6 @@ BEGIN
     FROM pg_policies
     WHERE schemaname = 'public'
       AND tablename IN ('orders', 'order_products')
-      AND (
-        roles @> ARRAY['anon']::name[]
-        OR roles @> ARRAY['public']::name[]
-      )
   LOOP
     EXECUTE format(
       'DROP POLICY %I ON %I.%I',
