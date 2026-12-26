@@ -3195,8 +3195,10 @@ async function fetchUserOrders({ force = false } = {}) {
     lastLoadedOrders = orders;
     return orders;
   } catch (error) {
-    // A rejected request (400) means the cached list is not ours to show either.
     console.error('تعذر جلب الطلبات من الخادم:', error);
+    // Forced refreshes power the visible orders screens: never disguise a server
+    // failure as an empty order history. Background badge refreshes may use cache.
+    if (force) throw error;
     return error.status === 400 ? [] : readCachedOrders();
   }
 }
@@ -3293,7 +3295,21 @@ async function loadOrdersPopup() {
     </div>
   `;
 
-  const orders = await getOrdersWithCache({ force: true });
+  let orders;
+  try {
+    orders = await getOrdersWithCache({ force: true });
+  } catch (error) {
+    console.error('تعذر تحميل نافذة طلباتي:', error);
+    container.innerHTML = `
+      <div class="orders-empty">
+        <i class="fas fa-exclamation-circle"></i>
+        <h3>تعذر تحميل الطلبات</h3>
+        <p>حدثت مشكلة أثناء الاتصال بالخادم. طلباتك لم تُحذف؛ يرجى إعادة المحاولة.</p>
+        <button class="orders-refresh-btn" onclick="refreshOrders()">إعادة المحاولة</button>
+      </div>
+    `;
+    return;
+  }
 
   if (orders.length === 0) {
     container.innerHTML = `
@@ -3421,7 +3437,20 @@ async function renderOrders() {
       <p>جاري تحميل الطلبات...</p>
     </div>`;
 
-  const userOrders = await fetchUserOrders({ force: true });
+  let userOrders;
+  try {
+    userOrders = await fetchUserOrders({ force: true });
+  } catch (error) {
+    console.error('تعذر تحميل صفحة طلباتي:', error);
+    container.innerHTML = `
+      <div class="orders-empty">
+        <i class="fas fa-exclamation-circle"></i>
+        <h3 style="color:#888; font-size:18px;">تعذر تحميل الطلبات</h3>
+        <p style="color:#aaa; font-size:14px; margin-bottom:20px;">حدثت مشكلة أثناء الاتصال بالخادم. طلباتك لم تُحذف؛ يرجى إعادة المحاولة.</p>
+        <button class="go-shop" onclick="renderOrders()">إعادة المحاولة</button>
+      </div>`;
+    return;
+  }
 
   if (userOrders.length === 0) {
     container.innerHTML = `
