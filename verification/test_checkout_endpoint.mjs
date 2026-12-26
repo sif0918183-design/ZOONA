@@ -155,7 +155,7 @@ res = await call(baseBody({
 }));
 assert.equal(res.statusCode, 200);
 assert.equal(res.body.success, true);
-assert.match(res.body.order_id, /^ZOONA-/);
+assert.match(res.body.order_id, /^ZOONA-[A-F0-9]{32}$/);
 assert.equal(res.body.total_amount, 320);
 assert.equal(res.body.items[0].price, 150);
 assert.equal(insertedOrder.total_amount, 320);
