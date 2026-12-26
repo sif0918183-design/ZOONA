@@ -733,6 +733,7 @@ export default async function handler(req, res) {
 
   // 5. Server-side Authorization for Admin Actions
   const isWriteOp = ['POST', 'PATCH', 'DELETE'].includes(req.method);
+  let adminAuthorized = false;
 
   // Extract base table name for matching (removes query params)
   const baseTable = endpoint.split('?')[0].split('/')[0];
@@ -819,6 +820,7 @@ export default async function handler(req, res) {
         console.error('[Orders-Proxy] Unauthorized access attempt or row missing.');
         return res.status(403).json({ error: 'Unauthorized: Invalid admin password' });
       }
+      adminAuthorized = true;
     }
   }
 
@@ -827,6 +829,10 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Server configuration error' });
   }
 
+  // Use the service-role key only after the admin password has been verified.
+  // Public storefront requests continue using the anon key.
+  const proxyKey = adminAuthorized && SERVICE_KEY ? SERVICE_KEY : SUPABASE_KEY;
+
   // Proceed with the actual request
   const fetchUrl = `${SUPABASE_URL}/rest/v1/${endpoint}`;
 
@@ -834,8 +840,8 @@ export default async function handler(req, res) {
     const fetchOptions = {
       method: req.method,
       headers: {
-        'apikey': SUPABASE_KEY,
-        'Authorization': `Bearer ${SUPABASE_KEY}`,
+        'apikey': proxyKey,
+        'Authorization': `Bearer ${proxyKey}`,
         'Content-Type': 'application/json',
         'Prefer': req.headers['prefer'] || (req.method === 'POST' ? 'return=representation' : 'return=minimal')
       }
