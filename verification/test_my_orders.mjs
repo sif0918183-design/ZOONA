@@ -57,6 +57,7 @@ const PRODUCT_ROWS = [
 ];
 
 let requestedUrls = [];
+let failHistoryLookup = false;
 
 function jsonResponse(body, status = 200) {
   return {
@@ -81,6 +82,7 @@ global.fetch = async (url, options = {}) => {
 
   if (href.includes('/rest/v1/admin_settings?')) return jsonResponse([{ value: ADMIN_PASSWORD_HASH }]);
   if (href.includes('/rest/v1/orders?')) {
+    if (failHistoryLookup && href.includes('user_id=eq.')) return jsonResponse({ message: 'temporary database error' }, 503);
     if (href.includes('order_id=eq.ZOONA-9999-MISSING')) return jsonResponse([]);
     if (href.includes('user_id=eq.USER-OTHER-123456')) return jsonResponse([]);
     if (href.includes('order_id=eq.')) return jsonResponse([ORDER_ROWS[0]]);
@@ -127,8 +129,11 @@ assert.equal(first.status, 'shipped', 'the admin status is returned as stored');
 assert.equal(first.items_total, 633000, 'products total excludes the shipping cost');
 assert.equal(first.products.length, 2);
 assert.equal(first.products[0].product_name, 'شاشة دانسات 32 بوصة');
+assert.equal(second.order_id, 'ZOONA-1700000000002-FGHIJ', 'the newly created order is present in the caller history');
 assert.equal(second.status, 'new');
-assert.ok(requestedUrls.some((url) => url.includes('user_id=eq.' + USER_ID)), 'the lookup is scoped to the caller');
+const historyRequest = proxyRequests.find((entry) => entry.url.includes('user_id=eq.' + USER_ID));
+assert.ok(historyRequest, 'the lookup uses the same user_id sent by checkout');
+assert.equal(historyRequest.options.headers.apikey, 'test-service-key', 'order history reads use the configured server-only service role key');
 
 // ── Guard rails ──────────────────────────────────────────────────────────
 const missingUser = await call('action=my_orders');
@@ -138,6 +143,13 @@ assert.equal(missingUser.body.error, 'INVALID_USER_ID');
 const otherUser = await call('action=my_orders&userId=USER-OTHER-123456');
 assert.equal(otherUser.statusCode, 200);
 assert.deepEqual(otherUser.body.orders, [], 'another user id sees nothing');
+
+// A temporary database/API failure must remain an error, not look like an empty history.
+failHistoryLookup = true;
+const failedHistory = await call(`action=my_orders&userId=${USER_ID}`);
+failHistoryLookup = false;
+assert.equal(failedHistory.statusCode, 502);
+assert.equal(failedHistory.body.error, 'LOOKUP_FAILED');
 
 // ── Single order for the invoice page ────────────────────────────────────
 const invoice = await call(`action=order_invoice&orderId=ZOONA-1700000000001-ABCDE&userId=${USER_ID}`);
