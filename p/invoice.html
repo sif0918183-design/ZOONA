@@ -106,7 +106,8 @@
     const SUPPORT = { phone: '0110269224', email: 'info@zoonasd.com' };
     const params = new URLSearchParams(window.location.search);
     const orderId = (params.get('order') || '').trim();
-    // The order id alone is enough; the user id is only an extra check when present.
+    // A public order reference is not proof of ownership. Require the separate
+    // customer capability id, from the original browser or an explicitly shared link.
     const userId = (params.get('uid') || localStorage.getItem('zoonaUserId') || '').trim();
 
     const host = document.getElementById('host');
@@ -149,6 +150,9 @@
       if (!orderId) {
         return renderError('رقم الطلب غير موجود', 'افتح الفاتورة من نافذة «طلباتي» أو من صفحة تأكيد الطلب.', { retry: false });
       }
+      if (!userId) {
+        return renderError('يلزم التحقق من ملكية الطلب', 'افتح الفاتورة من الجهاز الذي أُنشئ منه الطلب، أو استخدم رابط الفاتورة الشخصي الذي أُرسل إليك.', { retry: false });
+      }
 
       const query = `action=order_invoice&orderId=${encodeURIComponent(orderId)}`
         + (userId ? `&userId=${encodeURIComponent(userId)}` : '');
@@ -157,6 +161,7 @@
 
       try {
         const response = await fetchWithRetry(`/api/orders?${query}`);
+        if (response.status === 401) return renderError('تعذر التحقق من ملكية الطلب', 'افتح الفاتورة من الجهاز الذي أُنشئ منه الطلب أو استخدم رابطك الشخصي.', { retry: false });
         if (response.status === 404) return renderError('لم نعثر على هذا الطلب', 'تأكد من فتح رابط الفاتورة الصحيح لطلبك.');
         if (response.status === 400) return renderError('رابط الفاتورة غير صالح', 'افتح الفاتورة من نافذة «طلباتي» مرة أخرى.', { retry: false });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);

@@ -1575,9 +1575,12 @@
         
         // ========== نظام معرف المستخدم الفريد ==========
         function generateUserId() {
-            const timestamp = Date.now().toString(36);
-            const random = Math.random().toString(36).substr(2, 9);
-            return `USER-${timestamp}-${random}`.toUpperCase();
+            // Customer IDs are used as a second capability for order history/invoices.
+            // Use browser cryptographic randomness, never timestamps or Math.random().
+            const bytes = new Uint8Array(16);
+            crypto.getRandomValues(bytes);
+            const random = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+            return `USER-${random}`.toUpperCase();
         }
         
         function getOrCreateUserId() {

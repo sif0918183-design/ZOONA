@@ -57,21 +57,32 @@ const PRODUCT_ROWS = [
 ];
 
 let requestedUrls = [];
+let failHistoryLookup = false;
 
 function jsonResponse(body, status = 200) {
   return {
     ok: status >= 200 && status < 300,
     status,
+    headers: { get: (name) => name.toLowerCase() === 'content-type' ? 'application/json' : null },
     json: async () => body,
-    text: async () => JSON.stringify(body)
+    text: async () => JSON.stringify(body),
+    clone() { return this; }
   };
 }
 
-global.fetch = async (url) => {
+import { createHash } from 'node:crypto';
+let proxyRequests = [];
+const ADMIN_PASSWORD = 'test-admin-password';
+const ADMIN_PASSWORD_HASH = createHash('sha256').update(ADMIN_PASSWORD).digest('hex');
+
+global.fetch = async (url, options = {}) => {
   const href = String(url);
   requestedUrls.push(href);
+  proxyRequests.push({ url: href, options });
 
+  if (href.includes('/rest/v1/admin_settings?')) return jsonResponse([{ value: ADMIN_PASSWORD_HASH }]);
   if (href.includes('/rest/v1/orders?')) {
+    if (failHistoryLookup && href.includes('user_id=eq.')) return jsonResponse({ message: 'temporary database error' }, 503);
     if (href.includes('order_id=eq.ZOONA-9999-MISSING')) return jsonResponse([]);
     if (href.includes('user_id=eq.USER-OTHER-123456')) return jsonResponse([]);
     if (href.includes('order_id=eq.')) return jsonResponse([ORDER_ROWS[0]]);
@@ -118,8 +129,11 @@ assert.equal(first.status, 'shipped', 'the admin status is returned as stored');
 assert.equal(first.items_total, 633000, 'products total excludes the shipping cost');
 assert.equal(first.products.length, 2);
 assert.equal(first.products[0].product_name, 'شاشة دانسات 32 بوصة');
+assert.equal(second.order_id, 'ZOONA-1700000000002-FGHIJ', 'the newly created order is present in the caller history');
 assert.equal(second.status, 'new');
-assert.ok(requestedUrls.some((url) => url.includes('user_id=eq.' + USER_ID)), 'the lookup is scoped to the caller');
+const historyRequest = proxyRequests.find((entry) => entry.url.includes('user_id=eq.' + USER_ID));
+assert.ok(historyRequest, 'the lookup uses the same user_id sent by checkout');
+assert.equal(historyRequest.options.headers.apikey, 'test-service-key', 'order history reads use the configured server-only service role key');
 
 // ── Guard rails ──────────────────────────────────────────────────────────
 const missingUser = await call('action=my_orders');
@@ -130,6 +144,13 @@ const otherUser = await call('action=my_orders&userId=USER-OTHER-123456');
 assert.equal(otherUser.statusCode, 200);
 assert.deepEqual(otherUser.body.orders, [], 'another user id sees nothing');
 
+// A temporary database/API failure must remain an error, not look like an empty history.
+failHistoryLookup = true;
+const failedHistory = await call(`action=my_orders&userId=${USER_ID}`);
+failHistoryLookup = false;
+assert.equal(failedHistory.statusCode, 502);
+assert.equal(failedHistory.body.error, 'LOOKUP_FAILED');
+
 // ── Single order for the invoice page ────────────────────────────────────
 const invoice = await call(`action=order_invoice&orderId=ZOONA-1700000000001-ABCDE&userId=${USER_ID}`);
 assert.equal(invoice.statusCode, 200);
@@ -138,10 +159,10 @@ assert.equal(invoice.body.order.order_id, 'ZOONA-1700000000001-ABCDE');
 assert.equal(invoice.body.order.total_amount, 637000);
 assert.equal(invoice.body.order.shipping_cost, 4000);
 
-// The system browser has no app user id: the order id alone must be enough.
+// A reference number alone must never disclose an invoice.
 const invoiceWithoutUid = await call('action=order_invoice&orderId=ZOONA-1700000000001-ABCDE');
-assert.equal(invoiceWithoutUid.statusCode, 200);
-assert.equal(invoiceWithoutUid.body.order.order_id, 'ZOONA-1700000000001-ABCDE');
+assert.equal(invoiceWithoutUid.statusCode, 401);
+assert.equal(invoiceWithoutUid.body.error, 'ORDER_ACCESS_REQUIRED');
 
 // A stale legacy id from an older storefront still works.
 const legacyUser = await call('action=my_orders&userId=user-legacy123');
@@ -163,5 +184,20 @@ assert.equal(badOrderId.body.error, 'INVALID_ORDER_ID');
 const badMethod = makeRes();
 await handler({ method: 'POST', url: `/api/orders?action=my_orders&userId=${USER_ID}`, headers: { host: 'localhost' }, body: {} }, badMethod);
 assert.equal(badMethod.statusCode, 405, 'order history is read-only');
+
+// Generic proxy reads of customer/order tables require administrator verification.
+const directOrdersRead = await call('endpoint=orders%3Fselect%3D*');
+assert.equal(directOrdersRead.statusCode, 401);
+assert.equal(directOrdersRead.body.error, 'Admin password required for this operation');
+
+const directOrderProductsRead = await call('endpoint=order_products%3Fselect%3D*');
+assert.equal(directOrderProductsRead.statusCode, 401);
+assert.equal(directOrderProductsRead.body.error, 'Admin password required for this operation');
+
+// Admin reads of protected order tables are verified and forwarded with service_role.
+const adminOrdersRead = await call(`endpoint=orders%3Fselect%3D*&adminPassword=${encodeURIComponent(ADMIN_PASSWORD)}`);
+assert.equal(adminOrdersRead.statusCode, 200);
+const forwardedAdminRead = proxyRequests.find((entry) => entry.url.includes('/rest/v1/orders?select=*') && entry.options.headers?.apikey === 'test-service-key');
+assert.ok(forwardedAdminRead, 'verified admin reads must use the server-only service role key');
 
 console.log('my orders endpoint tests passed');

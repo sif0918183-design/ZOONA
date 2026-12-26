@@ -162,6 +162,7 @@ export default async function handler(req, res) {
   // 1. Origin Restriction
   const origin = req.headers.origin || req.headers.referer || '';
   const allowedOrigins = [
+    'https://zoona-git-security-customer-data-exposure-sifians-projects.vercel.app',
     'https://zoona-git-feature-promo-messages-system-sifians-projects.vercel.app',
     "https://zoona-git-feature-discount-coupons-8518-ef7de1-sifians-projects.vercel.app",
     "https://zoona-git-jules-2721342884738575238-5a4705ea-sifians-projects.vercel.app",
@@ -733,12 +734,20 @@ export default async function handler(req, res) {
 
   // 5. Server-side Authorization for Admin Actions
   const isWriteOp = ['POST', 'PATCH', 'DELETE'].includes(req.method);
+  let adminAuthorized = false;
 
   // Extract base table name for matching (removes query params)
   const baseTable = endpoint.split('?')[0].split('/')[0];
 
   const isAdminTable = baseTable === 'admin_settings';
   const isSensitiveAffiliateOp = baseTable === 'affiliate_users' && req.method === 'PATCH';
+  // These tables contain customer, order, credential, or payment-related data.
+  // Never allow anonymous reads through the generic PostgREST proxy.
+  const sensitiveReadTables = new Set([
+    'orders', 'order_products', 'affiliate_users', 'customers',
+    'customer_profiles', 'customer_addresses', 'payments', 'transactions'
+  ]);
+  const isSensitiveRead = ['GET', 'HEAD'].includes(req.method) && sensitiveReadTables.has(baseTable);
 
   // Define public tables that allow POST/PATCH for customer/marketer actions
   // Orders must go through /api/checkout (server-side pricing + stock validation).
@@ -748,7 +757,7 @@ export default async function handler(req, res) {
   // Counter bumps are all a marketer may change through the public proxy.
   const AFFILIATE_PUBLIC_PATCH_FIELDS = ['total_clicks', 'total_orders', 'updated_at', 'last_login'];
 
-  if (isWriteOp || isAdminTable || isSensitiveAffiliateOp) {
+  if (isWriteOp || isAdminTable || isSensitiveAffiliateOp || isSensitiveRead) {
     // 1. Allow public GET for settings (Threshold, Rates) but NOT password
     const isPublicSelect = req.method === 'GET' &&
                           isAdminTable &&
@@ -812,6 +821,7 @@ export default async function handler(req, res) {
         console.error('[Orders-Proxy] Unauthorized access attempt or row missing.');
         return res.status(403).json({ error: 'Unauthorized: Invalid admin password' });
       }
+      adminAuthorized = true;
     }
   }
 
@@ -820,6 +830,10 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Server configuration error' });
   }
 
+  // Use the service-role key only after the admin password has been verified.
+  // Public storefront requests continue using the anon key.
+  const proxyKey = adminAuthorized && SERVICE_KEY ? SERVICE_KEY : SUPABASE_KEY;
+
   // Proceed with the actual request
   const fetchUrl = `${SUPABASE_URL}/rest/v1/${endpoint}`;
 
@@ -827,8 +841,8 @@ export default async function handler(req, res) {
     const fetchOptions = {
       method: req.method,
       headers: {
-        'apikey': SUPABASE_KEY,
-        'Authorization': `Bearer ${SUPABASE_KEY}`,
+        'apikey': proxyKey,
+        'Authorization': `Bearer ${proxyKey}`,
         'Content-Type': 'application/json',
         'Prefer': req.headers['prefer'] || (req.method === 'POST' ? 'return=representation' : 'return=minimal')
       }
