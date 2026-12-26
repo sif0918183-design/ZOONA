@@ -7,6 +7,7 @@ export default async function handler(req, res) {
   // 1. التحقق من النطاق (Allowed Origins)
   const origin = req.headers.origin || req.headers.referer || '';
   const allowedOrigins = [
+    'https://zoona-git-security-customer-data-exposure-sifians-projects.vercel.app',
     'https://zoona-git-feature-promo-messages-system-sifians-projects.vercel.app',
     "https://zoona-git-feature-discount-coupons-8518-ef7de1-sifians-projects.vercel.app",
     "https://zoona-git-jules-2721342884738575238-5a4705ea-sifians-projects.vercel.app",
