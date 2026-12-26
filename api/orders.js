@@ -11,6 +11,7 @@ const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/sit
 const LOGIN_MAX_ATTEMPTS = 6;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
 const loginAttempts = new Map();
+const affiliateClickAttempts = new Map();
 
 function turnstileSecret() {
   return process.env.TURNSTILE_SECRET_KEY || process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY || '';
@@ -77,6 +78,25 @@ function recordLoginFailure(attemptKey) {
 
 function clearLoginFailures(attemptKey) {
   loginAttempts.delete(attemptKey);
+}
+
+function allowAffiliateClick(req, affiliateId) {
+  const key = loginAttemptKey(req, affiliateId);
+  const now = Date.now();
+  const entry = affiliateClickAttempts.get(key) || { count: 0, resetAt: now + 60000 };
+  if (entry.resetAt <= now) {
+    entry.count = 0;
+    entry.resetAt = now + 60000;
+  }
+  if (entry.count >= 60) return false;
+  entry.count += 1;
+  affiliateClickAttempts.set(key, entry);
+  if (affiliateClickAttempts.size > 5000) {
+    for (const [mapKey, value] of affiliateClickAttempts) {
+      if (value.resetAt <= now) affiliateClickAttempts.delete(mapKey);
+    }
+  }
+  return true;
 }
 
 async function hashAffiliatePassword(password) {
@@ -867,6 +887,9 @@ export default async function handler(req, res) {
 
   if (req.method === 'POST' && baseTable === 'clicks' && affiliateSession) {
     if (!SERVICE_KEY) return res.status(503).json({ error: 'خدمة المسوقين غير مهيأة بأمان' });
+    if (!allowAffiliateClick(req, affiliateSession.affiliateId)) {
+      return res.status(429).json({ error: 'تم تجاوز عدد تسجيل النقرات مؤقتاً، حاول بعد دقيقة' });
+    }
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     if (body.affiliate_id && String(body.affiliate_id) !== affiliateSession.affiliateId) {
       return res.status(403).json({ error: 'معرّف المسوق غير مطابق للجلسة' });
@@ -991,6 +1014,10 @@ export default async function handler(req, res) {
           return rest;
         });
       }
+      if (baseTable === 'admin_settings' && !adminAuthorized && Array.isArray(data)) {
+        data = data.filter((row) => row && row.key !== 'admin_password');
+      }
+      if (isAffiliateTable) res.setHeader('Cache-Control', 'no-store');
       if (baseTable === 'clicks' && req.method === 'POST' && affiliateSession && SERVICE_KEY) {
         try {
           const userUrl = `${SUPABASE_URL}/rest/v1/affiliate_users?affiliate_id=eq.${encodeURIComponent(affiliateSession.affiliateId)}&select=total_clicks`;
