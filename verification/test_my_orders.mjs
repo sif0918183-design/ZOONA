@@ -67,10 +67,17 @@ function jsonResponse(body, status = 200) {
   };
 }
 
-global.fetch = async (url) => {
+import { createHash } from 'node:crypto';
+let proxyRequests = [];
+const ADMIN_PASSWORD = 'test-admin-password';
+const ADMIN_PASSWORD_HASH = createHash('sha256').update(ADMIN_PASSWORD).digest('hex');
+
+global.fetch = async (url, options = {}) => {
   const href = String(url);
   requestedUrls.push(href);
+  proxyRequests.push({ url: href, options });
 
+  if (href.includes('/rest/v1/admin_settings?')) return jsonResponse([{ value: ADMIN_PASSWORD_HASH }]);
   if (href.includes('/rest/v1/orders?')) {
     if (href.includes('order_id=eq.ZOONA-9999-MISSING')) return jsonResponse([]);
     if (href.includes('user_id=eq.USER-OTHER-123456')) return jsonResponse([]);
@@ -172,5 +179,11 @@ assert.equal(directOrdersRead.body.error, 'Admin password required for this oper
 const directOrderProductsRead = await call('endpoint=order_products%3Fselect%3D*');
 assert.equal(directOrderProductsRead.statusCode, 401);
 assert.equal(directOrderProductsRead.body.error, 'Admin password required for this operation');
+
+// Admin reads of protected order tables are verified and forwarded with service_role.
+const adminOrdersRead = await call(`endpoint=orders%3Fselect%3D*&adminPassword=${encodeURIComponent(ADMIN_PASSWORD)}`);
+assert.equal(adminOrdersRead.statusCode, 200);
+const forwardedAdminRead = proxyRequests.find((entry) => entry.url.includes('/rest/v1/orders?') && entry.options.headers?.apikey === 'test-service-key');
+assert.ok(forwardedAdminRead, 'verified admin reads must use the server-only service role key');
 
 console.log('my orders endpoint tests passed');
