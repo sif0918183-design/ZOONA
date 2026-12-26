@@ -779,10 +779,9 @@ export default async function handler(req, res) {
   // Counter bumps are all a marketer may change through the public proxy.
   const AFFILIATE_PUBLIC_PATCH_FIELDS = ['total_clicks', 'total_orders', 'updated_at', 'last_login'];
 
-  if (isAffiliateTable && !isAffiliateSessionRead && !(req.method === 'POST' && baseTable === 'clicks' && affiliateSession)) {
-    if (!(req.method === 'POST' && baseTable === 'clicks' && affiliateSession)) {
-      return res.status(401).json({ error: 'يلزم تسجيل دخول المسوق' });
-    }
+  if (isAffiliateTable && !isAffiliateSessionRead && !adminPassword &&
+      !(req.method === 'POST' && baseTable === 'clicks' && affiliateSession)) {
+    return res.status(401).json({ error: 'يلزم تسجيل دخول المسوق' });
   }
 
   if (isAffiliateSessionRead) {
