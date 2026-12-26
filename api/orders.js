@@ -739,6 +739,13 @@ export default async function handler(req, res) {
 
   const isAdminTable = baseTable === 'admin_settings';
   const isSensitiveAffiliateOp = baseTable === 'affiliate_users' && req.method === 'PATCH';
+  // These tables contain customer, order, credential, or payment-related data.
+  // Never allow anonymous reads through the generic PostgREST proxy.
+  const sensitiveReadTables = new Set([
+    'orders', 'order_products', 'affiliate_users', 'customers',
+    'customer_profiles', 'customer_addresses', 'payments', 'transactions'
+  ]);
+  const isSensitiveRead = ['GET', 'HEAD'].includes(req.method) && sensitiveReadTables.has(baseTable);
 
   // Define public tables that allow POST/PATCH for customer/marketer actions
   // Orders must go through /api/checkout (server-side pricing + stock validation).
@@ -748,7 +755,7 @@ export default async function handler(req, res) {
   // Counter bumps are all a marketer may change through the public proxy.
   const AFFILIATE_PUBLIC_PATCH_FIELDS = ['total_clicks', 'total_orders', 'updated_at', 'last_login'];
 
-  if (isWriteOp || isAdminTable || isSensitiveAffiliateOp) {
+  if (isWriteOp || isAdminTable || isSensitiveAffiliateOp || isSensitiveRead) {
     // 1. Allow public GET for settings (Threshold, Rates) but NOT password
     const isPublicSelect = req.method === 'GET' &&
                           isAdminTable &&
