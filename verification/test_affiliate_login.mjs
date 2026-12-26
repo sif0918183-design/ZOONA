@@ -109,6 +109,8 @@ assert.equal(res.statusCode, 200, 'exact credentials must log in');
 assert.equal(res.body.success, true);
 assert.equal(res.body.affiliate.affiliate_id, 'moayd6941');
 assert.equal('password' in res.body.affiliate, false, 'the password must never be returned');
+assert.match(res.headers['Set-Cookie'] || '', /HttpOnly; Secure; SameSite=Lax/,
+  'successful login must issue a signed HttpOnly session cookie');
 
 res = await login({ affiliateId: 'Moayd6941', password: 'pass1234' });
 assert.equal(res.statusCode, 200, 'a capitalised identifier must log in (mobile keyboards)');
@@ -144,30 +146,27 @@ assert.deepEqual(filters, ['ilike.sara1234', 'ilike.*sara1234*'],
 
 // ── The public proxy must not become an account-takeover path ──
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { password: 'hijacked' });
-assert.equal(res.statusCode, 403, 'a public caller must not change a password');
-assert.match(res.body.error, /غير مسموح بتعديل هذه الحقول/);
-assert.deepEqual(res.body.details.fields, ['password']);
+assert.equal(res.statusCode, 401, 'an unauthenticated caller must not change a password');
+assert.match(res.body.error, /تسجيل دخول المسوق/);
 
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { status: 'inactive' });
-assert.equal(res.statusCode, 403, 'a public caller must not disable an account');
+assert.equal(res.statusCode, 401, 'an unauthenticated caller must not disable an account');
 
 forwarded.length = 0;
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { total_clicks: 7, updated_at: new Date().toISOString() });
-assert.equal(res.statusCode, 200, 'counter bumps stay public for the dashboard');
-assert.equal(forwarded.length, 1);
-assert.equal(forwarded[0].method, 'PATCH');
+assert.equal(res.statusCode, 401, 'client-side counter writes are no longer permitted');
+assert.equal(forwarded.length, 0);
 
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { password: 'admin-reset' }, 'admin-pass');
 assert.equal(res.statusCode, 200, 'the admin password reset must reach Supabase');
+assert.match(JSON.parse(forwarded[forwarded.length - 1].body).password, /^scrypt\\$/,
+  'admin password resets must be hashed before reaching Supabase');
 
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { password: 'hijacked' }, 'wrong-admin');
 assert.equal(res.statusCode, 403, 'a wrong admin password must not unlock sensitive fields');
 
 res = await proxy('GET', 'affiliate_users?select=*', null);
-assert.equal(res.statusCode, 200);
-assert.equal(res.body.length, table.length);
-assert.equal(res.body.some((row) => 'password' in row), false,
-  'public reads must never include passwords');
+assert.equal(res.statusCode, 401, 'unauthenticated reads of marketer accounts must be denied');
 
 // ── Turnstile on login ──
 process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
@@ -209,7 +208,8 @@ assert.equal(res.body.success, true);
 
 const passwordPatch = forwarded.find((call) => call.method === 'PATCH' && call.href.includes('affiliate_users'));
 assert.ok(passwordPatch, 'the new password must be written to Supabase');
-assert.equal(JSON.parse(passwordPatch.body).password, 'newpass123');
+assert.match(JSON.parse(passwordPatch.body).password, /^scrypt\\$/,
+  'password changes must store a scrypt hash, not plaintext');
 
 res = await request('/api/orders?action=change_affiliate_password', 'POST', {
   affiliateId: 'moayd6941',
@@ -261,7 +261,11 @@ assert.equal(res.body.success, true);
 
 const insert = forwarded.find((call) => call.method === 'POST' && call.href.endsWith('/rest/v1/affiliate_users'));
 assert.ok(insert, 'the new marketer must be inserted');
-assert.equal(JSON.parse(insert.body).password, 'secret123');
+assert.match(JSON.parse(insert.body).password, /^scrypt\\$/,
+  'registration must store a scrypt hash, not plaintext');
+assert.equal('password' in res.body.affiliate, false, 'registration must not return password material');
+assert.match(res.headers['Set-Cookie'] || '', /HttpOnly; Secure; SameSite=Lax/,
+  'registration must establish the protected session cookie');
 delete process.env.TURNSTILE_SECRET_KEY;
 
 // ── The page needs the real site key: a missing endpoint drops the widget back
