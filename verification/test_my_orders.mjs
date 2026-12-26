@@ -183,7 +183,7 @@ assert.equal(directOrderProductsRead.body.error, 'Admin password required for th
 // Admin reads of protected order tables are verified and forwarded with service_role.
 const adminOrdersRead = await call(`endpoint=orders%3Fselect%3D*&adminPassword=${encodeURIComponent(ADMIN_PASSWORD)}`);
 assert.equal(adminOrdersRead.statusCode, 200);
-const forwardedAdminRead = proxyRequests.find((entry) => entry.url.includes('/rest/v1/orders?') && entry.options.headers?.apikey === 'test-service-key');
+const forwardedAdminRead = proxyRequests.find((entry) => entry.url.includes('/rest/v1/orders?select=*') && entry.options.headers?.apikey === 'test-service-key');
 assert.ok(forwardedAdminRead, 'verified admin reads must use the server-only service role key');
 
 console.log('my orders endpoint tests passed');
