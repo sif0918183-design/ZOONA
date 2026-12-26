@@ -162,6 +162,7 @@ export default async function handler(req, res) {
   // 1. Origin Restriction
   const origin = req.headers.origin || req.headers.referer || '';
   const allowedOrigins = [
+    'https://zoona-git-security-products-write-lockdown-sifians-projects.vercel.app',
     'https://zoona-git-security-customer-data-exposure-sifians-projects.vercel.app',
     'https://zoona-git-feature-promo-messages-system-sifians-projects.vercel.app',
     "https://zoona-git-feature-discount-coupons-8518-ef7de1-sifians-projects.vercel.app",
