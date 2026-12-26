@@ -19,7 +19,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check server-side JavaScript syntax
+        run: |
+          node --check api/orders.js
+          node --check lib/checkout.js
+      - name: Test consolidated database security SQL bundle
+        run: node verification/test_security_sql_bundle.mjs
       - name: Test customer order access controls
         run: node verification/test_my_orders.mjs
+      - name: Test affiliate password hashing and access controls
+        run: node verification/test_affiliate_login.mjs
       - name: Test checkout and order reference generation
         run: node verification/test_checkout_endpoint.mjs

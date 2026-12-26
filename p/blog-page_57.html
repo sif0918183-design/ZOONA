@@ -1502,7 +1502,7 @@ function resetTurnstile(widgetId) {
 
 async function registerAffiliate(affiliateData) {
     try {
-        console.log('بدء عملية التسجيل:', affiliateData);
+        // لا تسجل بيانات التسجيل أو كلمة المرور في سجل المتصفح.
 
         const response = await fetch(`${API_URL}?action=register_affiliate`, {
             method: 'POST',
@@ -1643,37 +1643,16 @@ async function getAffiliateOrders(affiliateId) {
 
 async function trackAffiliateClick(affiliateId, productName, trackingUrl) {
     try {
-        // تحديث عدد النقرات في جدول المسوقين
-        const currentData = await supabaseRequest('affiliate_users?select=total_clicks&affiliate_id=eq.' + encodeURIComponent(affiliateId));
-        
-        if (!currentData || currentData.length === 0) {
-            throw new Error('المسوق غير موجود');
-        }
-
-        const currentClicks = currentData[0].total_clicks || 0;
-        const newClicks = currentClicks + 1;
-
-        await supabaseRequest('affiliate_users?affiliate_id=eq.' + encodeURIComponent(affiliateId), {
-            method: 'PATCH',
-            body: JSON.stringify({
-                total_clicks: newClicks,
-                updated_at: new Date().toISOString()
-            })
-        });
-
-        // تسجيل النقرة في جدول النقرات
+        // الخادم يستخرج هوية المسوق من جلسة HttpOnly الموقعة ويحدّث العداد بنفسه.
         await supabaseRequest('clicks', {
             method: 'POST',
             body: JSON.stringify({
-                affiliate_id: affiliateId,
                 product_name: productName,
                 tracking_url: trackingUrl,
                 created_at: new Date().toISOString()
             })
         });
-
         return true;
-
     } catch (error) {
         console.error('خطأ في تسجيل النقرة:', error);
         return false;
@@ -1731,6 +1710,7 @@ function checkSession() {
 
 function logout() {
     localStorage.removeItem('affiliate_session');
+    fetch(`${API_URL}?action=logout_affiliate`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     showAuth();
 }
 
