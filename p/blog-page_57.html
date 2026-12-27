@@ -1641,18 +1641,20 @@ async function getAffiliateOrders(affiliateId) {
     }
 }
 
-async function trackAffiliateClick(affiliateId, productName, trackingUrl) {
+async function trackAffiliateClick(affiliateId) {
     try {
-        // الخادم يستخرج هوية المسوق من جلسة HttpOnly الموقعة ويحدّث العداد بنفسه.
-        await supabaseRequest('clicks', {
+        // يتولى الخادم التحقق من معرف المسوق وتسجيل النقرة في affiliate_clicks.
+        const response = await fetch(`${API_URL}?action=record_affiliate_click`, {
             method: 'POST',
-            body: JSON.stringify({
-                product_name: productName,
-                tracking_url: trackingUrl,
-                created_at: new Date().toISOString()
-            })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ affiliateId })
         });
-        return true;
+        if (!response.ok) {
+            const errorText = await response.text();
+            throw new Error(`Affiliate click tracking failed: ${response.status} - ${errorText}`);
+        }
+        const result = await response.json();
+        return result.success === true;
     } catch (error) {
         console.error('خطأ في تسجيل النقرة:', error);
         return false;
@@ -2087,7 +2089,7 @@ async function generateTrackingLink() {
         e.preventDefault();
         
         // تسجيل النقرة
-        const clickRecorded = await trackAffiliateClick(session.id, productName, trackingUrl);
+        const clickRecorded = await trackAffiliateClick(session.id);
         
         if (clickRecorded) {
             // فتح الرابط في نافذة جديدة بعد تسجيل النقرة
