@@ -31,6 +31,10 @@ assert.match(ordersApi, /status: 503, error: 'خدمة التحقق البشري
   'missing Turnstile secret must return service unavailable');
 assert.match(ordersApi, /if \(!siteKey\)[\s\S]*configured: false/,
   'Turnstile config must not silently fall back to a public test site key');
+assert.match(affiliatePage, /خدمة التحقق البشري غير مهيأة لهذه البيئة/,
+  'affiliate page must show an explicit configuration error instead of using a client-side test key');
+assert.doesNotMatch(affiliatePage, /falling back to the Cloudflare test site key/,
+  'affiliate page must not silently render a public test key when config is unavailable');
 assert.match(ordersApi, /rest\/v1\/affiliate_clicks/,
   'affiliate click tracking must use the existing affiliate_clicks table');
 
