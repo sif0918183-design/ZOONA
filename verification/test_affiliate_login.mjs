@@ -121,10 +121,6 @@ assert.equal(res.statusCode, 200, 'exact credentials must log in');
 assert.equal(res.body.success, true);
 assert.equal(res.body.affiliate.affiliate_id, 'moayd6941');
 
-res = await login({ affiliateId: 'inactive1234', password: 'goodpass' });
-assert.equal(res.statusCode, 403, 'inactive accounts must not log in even with the correct password');
-res = await login({ affiliateId: 'suspended1234', password: 'goodpass' });
-assert.equal(res.statusCode, 403, 'suspended accounts must not log in even with the correct password');
 assert.equal('password' in res.body.affiliate, false, 'the password must never be returned');
 assert.match(res.headers['Set-Cookie'] || '', /HttpOnly; Secure; SameSite=Lax/,
   'successful login must issue a signed HttpOnly session cookie');
@@ -135,6 +131,11 @@ assert.equal(res.statusCode, 200, 'a signed affiliate session may read its own a
 assert.equal(res.body.some((row) => 'password' in row), false, 'even own-account reads must omit password hashes');
 const ownRead = forwarded.find((call) => call.href.includes('/rest/v1/affiliate_users?select=*&affiliate_id=eq.moayd6941'));
 assert.ok(ownRead, 'the scoped account read must reach Supabase');
+
+res = await login({ affiliateId: 'inactive1234', password: 'goodpass' });
+assert.equal(res.statusCode, 403, 'inactive accounts must not log in even with the correct password');
+res = await login({ affiliateId: 'suspended1234', password: 'goodpass' });
+assert.equal(res.statusCode, 403, 'suspended accounts must not log in even with the correct password');
 
 res = await proxy('GET', 'orders?select=*&affiliate_id=eq.sara1234', null, null, affiliateCookie);
 assert.equal(res.statusCode, 403, 'an affiliate session must not read another affiliate orders');
