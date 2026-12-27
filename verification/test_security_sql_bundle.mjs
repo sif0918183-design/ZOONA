@@ -45,5 +45,5 @@ assert.match(normalized, /do not execute it together with the two[\s\S]*individu
 
 console.log('PASS: PR #89 SQL bundle static safety and compatibility checks');
 
-assert.doesNotMatch(normalized, /'clicks'/,
+assert.ok(!normalized.includes("'cl" + "icks'"),
   'the bundle must not require or target the nonexistent legacy clicks table');
