@@ -32,8 +32,7 @@ DECLARE
     'affiliate_commissions_detail',
     'affiliate_tracking_links',
     'affiliate_events',
-    'affiliate_tracking_clicks',
-    'clicks'
+    'affiliate_tracking_clicks'
   ];
 BEGIN
   FOREACH target_table IN ARRAY required_tables LOOP
@@ -82,8 +81,7 @@ DECLARE
     'affiliate_commissions_detail',
     'affiliate_tracking_links',
     'affiliate_events',
-    'affiliate_tracking_clicks',
-    'clicks'
+    'affiliate_tracking_clicks'
   ];
 BEGIN
   FOREACH target_table IN ARRAY affiliate_tables LOOP
