@@ -20,8 +20,8 @@ function turnstileSecret() {
 async function verifyTurnstileToken(token, req) {
   const secret = turnstileSecret();
   if (!secret) {
-    console.warn('[Orders-Proxy] TURNSTILE_SECRET_KEY is not set in environment.');
-    return { ok: true };
+    console.error('[Orders-Proxy] Turnstile secret is not configured; refusing the request.');
+    return { ok: false, status: 503, error: 'خدمة التحقق البشري غير مهيأة، يرجى المحاولة لاحقًا' };
   }
   if (!token) return { ok: false, status: 400, error: 'يرجى إكمال التحقق البشري' };
 
@@ -332,15 +332,15 @@ export default async function handler(req, res) {
                     process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ||
                     process.env.CLOUDFLARE_TURNSTILE_SITE_KEY ||
                     '';
-    const testKey = !siteKey;
-    if (testKey) {
-      console.error('[Orders-Proxy] TURNSTILE_SITE_KEY is not set; the marketer page falls back to the Cloudflare test key.');
-    }
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({
-      siteKey: testKey ? '1x00000000000000000000AA' : siteKey,
-      testKey
-    });
+    if (!siteKey) {
+      console.error('[Orders-Proxy] Turnstile site key is not configured.');
+      return res.status(503).json({
+        configured: false,
+        error: 'خدمة التحقق البشري غير مهيأة لهذه البيئة'
+      });
+    }
+    return res.status(200).json({ configured: true, siteKey });
   }
 
   if (action === 'logout_affiliate') {
@@ -471,6 +471,13 @@ export default async function handler(req, res) {
       const remaining = recordLoginFailure(attemptKey);
       console.warn('[Affiliate-Auth] no account for id:', id, '| rows returned:', found.rows.length);
       return res.status(404).json({ error: 'معرّف المسوق غير موجود، تحقق من المعرّف', remainingAttempts: remaining });
+    }
+
+    // Only active affiliates may authenticate; suspended/inactive accounts remain blocked.
+    if (!isPasswordChange && String(found.user.status || '').trim().toLowerCase() !== 'active') {
+      recordLoginFailure(attemptKey);
+      console.warn('[Affiliate-Auth] blocked non-active affiliate:', found.user.affiliate_id);
+      return res.status(403).json({ error: 'حساب المسوق غير نشط، يرجى التواصل مع الإدارة' });
     }
 
     if (!(await passwordMatches(found.user.password, currentPassword))) {
