@@ -118,7 +118,7 @@ COMMIT;
 --     'products', 'affiliate_users', 'affiliate_orders', 'affiliate_clicks',
 --     'affiliate_sessions', 'affiliates', 'affiliate_details',
 --     'affiliate_commissions_detail', 'affiliate_tracking_links',
---     'affiliate_events', 'affiliate_tracking_clicks', 'clicks'
+--     'affiliate_events', 'affiliate_tracking_clicks'
 --   )
 -- ORDER BY c.relname;
 --
@@ -129,7 +129,7 @@ COMMIT;
 --     'products', 'affiliate_users', 'affiliate_orders', 'affiliate_clicks',
 --     'affiliate_sessions', 'affiliates', 'affiliate_details',
 --     'affiliate_commissions_detail', 'affiliate_tracking_links',
---     'affiliate_events', 'affiliate_tracking_clicks', 'clicks'
+--     'affiliate_events', 'affiliate_tracking_clicks'
 --   )
 -- ORDER BY tablename, policyname;
 --
@@ -140,6 +140,6 @@ COMMIT;
 --     'products', 'affiliate_users', 'affiliate_orders', 'affiliate_clicks',
 --     'affiliate_sessions', 'affiliates', 'affiliate_details',
 --     'affiliate_commissions_detail', 'affiliate_tracking_links',
---     'affiliate_events', 'affiliate_tracking_clicks', 'clicks'
+--     'affiliate_events', 'affiliate_tracking_clicks'
 --   )
 -- ORDER BY table_name, grantee, privilege_type;
