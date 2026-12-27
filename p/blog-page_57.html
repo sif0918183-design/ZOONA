@@ -1424,13 +1424,17 @@ async function initTurnstile() {
     const siteKey = await fetchTurnstileSiteKey();
     if (siteKey) {
         currentTurnstileSiteKey = siteKey;
-    } else if (!currentTurnstileSiteKey) {
-        // Last resort so the widget still renders when the config call fails (local dev).
-        console.warn('Turnstile: falling back to the Cloudflare test site key.');
-        currentTurnstileSiteKey = '1x00000000000000000000AA';
+        renderTurnstileWidget();
+        renderLoginTurnstile();
+        return;
     }
-    renderTurnstileWidget();
-    renderLoginTurnstile();
+
+    currentTurnstileSiteKey = '';
+    const message = '<div class="message error" style="margin:0;">خدمة التحقق البشري غير مهيأة لهذه البيئة. يرجى إبلاغ الإدارة.</div>';
+    const registerContainer = document.querySelector('#turnstileContainer');
+    const loginContainer = document.querySelector('#loginTurnstile');
+    if (registerContainer) registerContainer.innerHTML = message;
+    if (loginContainer) loginContainer.innerHTML = message;
 }
 
 
