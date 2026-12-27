@@ -23,8 +23,7 @@ const requiredTables = [
   'affiliate_commissions_detail',
   'affiliate_tracking_links',
   'affiliate_events',
-  'affiliate_tracking_clicks',
-  'clicks'
+  'affiliate_tracking_clicks'
 ];
 for (const table of requiredTables) {
   assert.ok(normalized.includes(`'${table}'`), `missing protected table: ${table}`);
@@ -45,3 +44,6 @@ assert.match(normalized, /do not execute it together with the two[\s\S]*individu
   'manual bundle must warn against duplicate execution');
 
 console.log('PASS: PR #89 SQL bundle static safety and compatibility checks');
+
+assert.doesNotMatch(normalized, /'clicks'/,
+  'the bundle must not require or target the nonexistent legacy clicks table');
