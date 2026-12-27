@@ -6,6 +6,26 @@ const sql = readFileSync(
   'utf8'
 );
 
+const affiliatePage = readFileSync(
+  new URL('../p/blog-page_57.html', import.meta.url),
+  'utf8'
+);
+const ordersApi = readFileSync(
+  new URL('../api/orders.js', import.meta.url),
+  'utf8'
+);
+
+assert.match(affiliatePage, /action=record_affiliate_click/,
+  'affiliate dashboard must call the dedicated click-tracking action');
+assert.match(affiliatePage, /JSON\.stringify\(\{ affiliateId \}\)/,
+  'affiliate dashboard must send only the affiliate ID for server-side validation');
+assert.doesNotMatch(affiliatePage, /supabaseRequest\(['"]clicks['"]/,
+  'affiliate dashboard must not write to the nonexistent legacy clicks table');
+assert.match(ordersApi, /if \(action === 'record_affiliate_click'\)/,
+  'orders API must expose the dedicated affiliate click-tracking action');
+assert.match(ordersApi, /rest\/v1\/affiliate_clicks/,
+  'affiliate click tracking must use the existing affiliate_clicks table');
+
 const normalized = sql.toLowerCase();
 assert.match(normalized, /begin\s*;/, 'bundle must run in a transaction');
 assert.match(normalized, /commit\s*;/, 'bundle must commit as one unit');
