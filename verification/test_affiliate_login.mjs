@@ -4,11 +4,14 @@ import crypto from 'node:crypto';
 process.env.SUPABASE_URL = 'https://project.supabase.co';
 process.env.SUPABASE_KEY = 'anon-key';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-key';
+process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
 
 const table = [
-  { id: 1, affiliate_id: 'moayd6941', name: 'معاذ', email: 'm@example.com', phone: '249000000000', password: 'pass1234', total_clicks: 3, total_orders: 1 },
-  { id: 2, affiliate_id: 'sara1234 ', name: 'سارة', password: ' secret ', total_clicks: 0, total_orders: 0 },
-  { id: 3, affiliate_id: 'rate1234', name: 'رائد', password: 'goodpass', total_clicks: 0, total_orders: 0 }
+  { id: 1, affiliate_id: 'moayd6941', name: 'معاذ', email: 'm@example.com', phone: '249000000000', password: 'pass1234', status: 'active', total_clicks: 3, total_orders: 1 },
+  { id: 2, affiliate_id: 'sara1234 ', name: 'سارة', password: ' secret ', status: 'active', total_clicks: 0, total_orders: 0 },
+  { id: 3, affiliate_id: 'rate1234', name: 'رائد', password: 'goodpass', status: 'active', total_clicks: 0, total_orders: 0 },
+  { id: 4, affiliate_id: 'inactive1234', name: 'Inactive', password: 'goodpass', status: 'inactive' },
+  { id: 5, affiliate_id: 'suspended1234', name: 'Suspended', password: 'goodpass', status: 'suspended' }
 ];
 
 let mode = 'ok';
@@ -50,7 +53,10 @@ global.fetch = async (url, init = {}) => {
 
   const filter = parsed.searchParams.get('affiliate_id');
   if (!filter) return jsonRes(table.map((row) => ({ ...row })));
-  if (filter.startsWith('eq.')) return jsonRes([]);
+  if (filter.startsWith('eq.')) {
+    const wantedId = filter.slice(3).trim().toLowerCase();
+    return jsonRes(table.filter((row) => row.affiliate_id.trim().toLowerCase() === wantedId).map((row) => ({ ...row })));
+  }
 
   filters.push(filter);
   const [op, ...patternParts] = filter.split('.');
@@ -80,24 +86,30 @@ function makeRes() {
   };
 }
 
-function request(url, method, body) {
+function request(url, method, body, cookie) {
   const res = makeRes();
   return handler({
     method,
     url,
-    headers: { host: '127.0.0.1:5000', origin: 'https://zoonasd.com' },
+    headers: { host: '127.0.0.1:5000', origin: 'https://zoonasd.com', ...(cookie ? { cookie } : {}) },
     body,
     socket: {}
   }, res).then(() => res);
 }
 
-const login = (payload) => request('/api/orders?action=login_affiliate', 'POST', payload);
-const proxy = (method, endpoint, body, adminPassword) =>
+const login = (payload) => {
+  const body = { ...payload };
+  if (body.__withoutTurnstile) delete body.__withoutTurnstile;
+  else if (!body.turnstileToken) body.turnstileToken = 'good-token';
+  return request('/api/orders?action=login_affiliate', 'POST', body);
+};
+const proxy = (method, endpoint, body, adminPassword, cookie) =>
   request(
     `/api/orders?endpoint=${encodeURIComponent(endpoint)}` +
       (adminPassword ? `&adminPassword=${encodeURIComponent(adminPassword)}` : ''),
     method,
-    body
+    body,
+    cookie
   );
 
 const silenceWarn = console.warn;
@@ -108,7 +120,28 @@ let res = await login({ affiliateId: 'moayd6941', password: 'pass1234' });
 assert.equal(res.statusCode, 200, 'exact credentials must log in');
 assert.equal(res.body.success, true);
 assert.equal(res.body.affiliate.affiliate_id, 'moayd6941');
+
 assert.equal('password' in res.body.affiliate, false, 'the password must never be returned');
+assert.match(res.headers['Set-Cookie'] || '', /HttpOnly; Secure; SameSite=Lax/,
+  'successful login must issue a signed HttpOnly session cookie');
+const affiliateCookie = String(res.headers['Set-Cookie']).split(';')[0];
+
+res = await proxy('GET', 'affiliate_users?select=*&affiliate_id=eq.moayd6941', null, null, affiliateCookie);
+assert.equal(res.statusCode, 200, 'a signed affiliate session may read its own account');
+assert.equal(res.body.some((row) => 'password' in row), false, 'even own-account reads must omit password hashes');
+const ownRead = forwarded.find((call) => call.href.includes('/rest/v1/affiliate_users?select=*&affiliate_id=eq.moayd6941'));
+assert.ok(ownRead, 'the scoped account read must reach Supabase');
+
+res = await login({ affiliateId: 'inactive1234', password: 'goodpass' });
+assert.equal(res.statusCode, 403, 'inactive accounts must not log in even with the correct password');
+res = await login({ affiliateId: 'suspended1234', password: 'goodpass' });
+assert.equal(res.statusCode, 403, 'suspended accounts must not log in even with the correct password');
+
+res = await proxy('GET', 'orders?select=*&affiliate_id=eq.sara1234', null, null, affiliateCookie);
+assert.equal(res.statusCode, 403, 'an affiliate session must not read another affiliate orders');
+
+res = await request('/api/orders?action=record_affiliate_click', 'POST', { affiliateId: 'moayd6941' });
+assert.equal(res.statusCode, 200, 'public referral clicks must be recorded through the server action');
 
 res = await login({ affiliateId: 'Moayd6941', password: 'pass1234' });
 assert.equal(res.statusCode, 200, 'a capitalised identifier must log in (mobile keyboards)');
@@ -144,35 +177,35 @@ assert.deepEqual(filters, ['ilike.sara1234', 'ilike.*sara1234*'],
 
 // ── The public proxy must not become an account-takeover path ──
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { password: 'hijacked' });
-assert.equal(res.statusCode, 403, 'a public caller must not change a password');
-assert.match(res.body.error, /غير مسموح بتعديل هذه الحقول/);
-assert.deepEqual(res.body.details.fields, ['password']);
+assert.equal(res.statusCode, 401, 'an unauthenticated caller must not change a password');
+assert.match(res.body.error, /تسجيل دخول المسوق/);
 
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { status: 'inactive' });
-assert.equal(res.statusCode, 403, 'a public caller must not disable an account');
+assert.equal(res.statusCode, 401, 'an unauthenticated caller must not disable an account');
 
 forwarded.length = 0;
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { total_clicks: 7, updated_at: new Date().toISOString() });
-assert.equal(res.statusCode, 200, 'counter bumps stay public for the dashboard');
-assert.equal(forwarded.length, 1);
-assert.equal(forwarded[0].method, 'PATCH');
+assert.equal(res.statusCode, 401, 'client-side counter writes are no longer permitted');
+assert.equal(forwarded.length, 0);
 
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { password: 'admin-reset' }, 'admin-pass');
 assert.equal(res.statusCode, 200, 'the admin password reset must reach Supabase');
+assert.match(JSON.parse(forwarded[forwarded.length - 1].body).password, /^scrypt\$/,
+  'admin password resets must be hashed before reaching Supabase');
 
 res = await proxy('PATCH', 'affiliate_users?affiliate_id=eq.moayd6941', { password: 'hijacked' }, 'wrong-admin');
 assert.equal(res.statusCode, 403, 'a wrong admin password must not unlock sensitive fields');
 
 res = await proxy('GET', 'affiliate_users?select=*', null);
-assert.equal(res.statusCode, 200);
-assert.equal(res.body.length, table.length);
-assert.equal(res.body.some((row) => 'password' in row), false,
-  'public reads must never include passwords');
+assert.equal(res.statusCode, 401, 'unauthenticated reads of marketer accounts must be denied');
 
-// ── Turnstile on login ──
+// ── Turnstile on login: missing secret fails closed; valid secret requires a valid token ──
+delete process.env.TURNSTILE_SECRET_KEY;
+res = await login({ affiliateId: 'moayd6941', password: 'pass1234' });
+assert.equal(res.statusCode, 503, 'missing Turnstile secret must fail closed');
 process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
 
-res = await login({ affiliateId: 'moayd6941', password: 'pass1234' });
+res = await login({ affiliateId: 'moayd6941', password: 'pass1234', __withoutTurnstile: true });
 assert.equal(res.statusCode, 400, 'login must require a human-verification token');
 assert.match(res.body.error, /التحقق البشري/);
 
@@ -183,7 +216,7 @@ assert.match(res.body.error, /فشل التحقق البشري/);
 res = await login({ affiliateId: 'moayd6941', password: 'pass1234', turnstileToken: 'good-token' });
 assert.equal(res.statusCode, 200, 'a valid token must let the marketer in');
 
-delete process.env.TURNSTILE_SECRET_KEY;
+// Keep Turnstile configured for the remaining authenticated test requests.
 
 // ── Six wrong passwords lock the account for a while ──
 for (let attempt = 1; attempt <= 6; attempt++) {
@@ -209,7 +242,8 @@ assert.equal(res.body.success, true);
 
 const passwordPatch = forwarded.find((call) => call.method === 'PATCH' && call.href.includes('affiliate_users'));
 assert.ok(passwordPatch, 'the new password must be written to Supabase');
-assert.equal(JSON.parse(passwordPatch.body).password, 'newpass123');
+assert.match(JSON.parse(passwordPatch.body).password, /^scrypt\$/,
+  'password changes must store a scrypt hash, not plaintext');
 
 res = await request('/api/orders?action=change_affiliate_password', 'POST', {
   affiliateId: 'moayd6941',
@@ -243,8 +277,12 @@ res = await request('/api/orders?action=change_affiliate_password', 'POST', {
 assert.equal(res.statusCode, 404);
 
 // ── Registration keeps the same human verification ──
-process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
 const signup = { name: 'Test User', email: 'new@example.com', phone: '249111222333', password: 'secret123' };
+
+delete process.env.TURNSTILE_SECRET_KEY;
+res = await request('/api/orders?action=register_affiliate', 'POST', { ...signup, turnstileToken: 'good-token' });
+assert.equal(res.statusCode, 503, 'registration must fail closed when the Turnstile secret is missing');
+process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
 
 res = await request('/api/orders?action=register_affiliate', 'POST', { ...signup });
 assert.equal(res.statusCode, 400, 'registration must require a token');
@@ -261,22 +299,22 @@ assert.equal(res.body.success, true);
 
 const insert = forwarded.find((call) => call.method === 'POST' && call.href.endsWith('/rest/v1/affiliate_users'));
 assert.ok(insert, 'the new marketer must be inserted');
-assert.equal(JSON.parse(insert.body).password, 'secret123');
-delete process.env.TURNSTILE_SECRET_KEY;
-
-// ── The page needs the real site key: a missing endpoint drops the widget back
-//    to Cloudflare's test key and every real login fails verification ──
+assert.match(JSON.parse(insert.body).password, /^scrypt\$/,
+  'registration must store a scrypt hash, not plaintext');
+assert.equal('password' in res.body.affiliate, false, 'registration must not return password material');
+assert.match(res.headers['Set-Cookie'] || '', /HttpOnly; Secure; SameSite=Lax/,
+  'registration must establish the protected session cookie');
+// ── Missing site-key configuration must be explicit, not silently replaced ──
 process.env.TURNSTILE_SITE_KEY = '0xREALSITEKEY';
 res = await request('/api/orders?action=get_turnstile_config', 'GET');
 assert.equal(res.statusCode, 200);
 assert.equal(res.body.siteKey, '0xREALSITEKEY');
-assert.equal(res.body.testKey, false);
 assert.equal(res.headers['Cache-Control'], 'no-store');
 
 delete process.env.TURNSTILE_SITE_KEY;
 res = await request('/api/orders?action=get_turnstile_config', 'GET');
-assert.equal(res.body.siteKey, '1x00000000000000000000AA');
-assert.equal(res.body.testKey, true, 'a missing key must be reported, not hidden');
+assert.equal(res.statusCode, 503, 'missing site key must be reported as unavailable');
+assert.equal(res.body.configured, false);
 
 console.warn = silenceWarn;
 console.log('affiliate login tests passed');

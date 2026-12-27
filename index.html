@@ -3828,56 +3828,14 @@ async function recordAffiliateClick() {
 
   if (ref && ref !== 'direct') {
     setAffiliateWithExpiry(ref);
-
     if (!sessionStorage.getItem('affiliate_click_recorded')) {
       try {
-        const callProxy = async (endpoint, options = {}) => {
-          const res = await fetch(`/api/orders?endpoint=${encodeURIComponent(endpoint)}`, {
-            ...options,
-            headers: { 'Content-Type': 'application/json', ...options.headers }
-          });
-          if (res.status === 204) return null;
-          return res.json();
-        };
-
-        const today = new Date().toISOString().split('T')[0];
-
-        // 1. Record/Update click in affiliate_clicks
-        const clicks = await callProxy(`affiliate_clicks?select=*&affiliate_id=eq.${ref}&click_date=eq.${today}`);
-        const existingClick = clicks && clicks.length > 0 ? clicks[0] : null;
-
-        if (existingClick) {
-          await callProxy(`affiliate_clicks?id=eq.${existingClick.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              click_count: (existingClick.click_count || 0) + 1,
-              updated_at: new Date().toISOString()
-            })
-          });
-        } else {
-          await callProxy('affiliate_clicks', {
-            method: 'POST',
-            body: JSON.stringify([{
-              affiliate_id: ref,
-              click_date: today,
-              click_count: 1,
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString()
-            }])
-          });
-        }
-
-        // 2. Increment total_clicks in affiliate_users
-        const users = await callProxy(`affiliate_users?select=total_clicks&affiliate_id=eq.${ref}`);
-        const user = users && users.length > 0 ? users[0] : null;
-
-        if (user) {
-          await callProxy(`affiliate_users?affiliate_id=eq.${ref}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ total_clicks: (user.total_clicks || 0) + 1 })
-          });
-        }
-
+        const response = await fetch('/api/orders?action=record_affiliate_click', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ affiliateId: ref })
+        });
+        if (!response.ok) throw new Error('Affiliate click could not be recorded');
         sessionStorage.setItem('affiliate_click_recorded', 'true');
       } catch (err) {
         console.error('Affiliate tracking error:', err);

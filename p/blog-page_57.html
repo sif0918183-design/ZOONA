@@ -1424,13 +1424,17 @@ async function initTurnstile() {
     const siteKey = await fetchTurnstileSiteKey();
     if (siteKey) {
         currentTurnstileSiteKey = siteKey;
-    } else if (!currentTurnstileSiteKey) {
-        // Last resort so the widget still renders when the config call fails (local dev).
-        console.warn('Turnstile: falling back to the Cloudflare test site key.');
-        currentTurnstileSiteKey = '1x00000000000000000000AA';
+        renderTurnstileWidget();
+        renderLoginTurnstile();
+        return;
     }
-    renderTurnstileWidget();
-    renderLoginTurnstile();
+
+    currentTurnstileSiteKey = '';
+    const message = '<div class="message error" style="margin:0;">خدمة التحقق البشري غير مهيأة لهذه البيئة. يرجى إبلاغ الإدارة.</div>';
+    const registerContainer = document.querySelector('#turnstileContainer');
+    const loginContainer = document.querySelector('#loginTurnstile');
+    if (registerContainer) registerContainer.innerHTML = message;
+    if (loginContainer) loginContainer.innerHTML = message;
 }
 
 
@@ -1502,7 +1506,7 @@ function resetTurnstile(widgetId) {
 
 async function registerAffiliate(affiliateData) {
     try {
-        console.log('بدء عملية التسجيل:', affiliateData);
+        // لا تسجل بيانات التسجيل أو كلمة المرور في سجل المتصفح.
 
         const response = await fetch(`${API_URL}?action=register_affiliate`, {
             method: 'POST',
@@ -1641,39 +1645,20 @@ async function getAffiliateOrders(affiliateId) {
     }
 }
 
-async function trackAffiliateClick(affiliateId, productName, trackingUrl) {
+async function trackAffiliateClick(affiliateId) {
     try {
-        // تحديث عدد النقرات في جدول المسوقين
-        const currentData = await supabaseRequest('affiliate_users?select=total_clicks&affiliate_id=eq.' + encodeURIComponent(affiliateId));
-        
-        if (!currentData || currentData.length === 0) {
-            throw new Error('المسوق غير موجود');
-        }
-
-        const currentClicks = currentData[0].total_clicks || 0;
-        const newClicks = currentClicks + 1;
-
-        await supabaseRequest('affiliate_users?affiliate_id=eq.' + encodeURIComponent(affiliateId), {
-            method: 'PATCH',
-            body: JSON.stringify({
-                total_clicks: newClicks,
-                updated_at: new Date().toISOString()
-            })
-        });
-
-        // تسجيل النقرة في جدول النقرات
-        await supabaseRequest('clicks', {
+        // يتولى الخادم التحقق من معرف المسوق وتسجيل النقرة في affiliate_clicks.
+        const response = await fetch(`${API_URL}?action=record_affiliate_click`, {
             method: 'POST',
-            body: JSON.stringify({
-                affiliate_id: affiliateId,
-                product_name: productName,
-                tracking_url: trackingUrl,
-                created_at: new Date().toISOString()
-            })
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ affiliateId })
         });
-
-        return true;
-
+        if (!response.ok) {
+            const errorText = await response.text();
+            throw new Error(`Affiliate click tracking failed: ${response.status} - ${errorText}`);
+        }
+        const result = await response.json();
+        return result.success === true;
     } catch (error) {
         console.error('خطأ في تسجيل النقرة:', error);
         return false;
@@ -1731,6 +1716,7 @@ function checkSession() {
 
 function logout() {
     localStorage.removeItem('affiliate_session');
+    fetch(`${API_URL}?action=logout_affiliate`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     showAuth();
 }
 
@@ -2107,7 +2093,7 @@ async function generateTrackingLink() {
         e.preventDefault();
         
         // تسجيل النقرة
-        const clickRecorded = await trackAffiliateClick(session.id, productName, trackingUrl);
+        const clickRecorded = await trackAffiliateClick(session.id);
         
         if (clickRecorded) {
             // فتح الرابط في نافذة جديدة بعد تسجيل النقرة
