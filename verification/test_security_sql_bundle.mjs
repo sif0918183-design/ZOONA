@@ -23,6 +23,14 @@ assert.doesNotMatch(affiliatePage, /supabaseRequest\(['"]clicks['"]/,
   'affiliate dashboard must not write to the nonexistent legacy clicks table');
 assert.match(ordersApi, /if \(action === 'record_affiliate_click'\)/,
   'orders API must expose the dedicated affiliate click-tracking action');
+assert.match(ordersApi, /String\(found\.user\.status \|\| ''\)\.trim\(\)\.toLowerCase\(\) !== 'active'/,
+  'affiliate login must reject inactive and suspended accounts');
+assert.match(ordersApi, /Turnstile secret is not configured; refusing the request/,
+  'Turnstile verification must fail closed when the secret is missing');
+assert.match(ordersApi, /status: 503, error: 'خدمة التحقق البشري غير مهيأة/,
+  'missing Turnstile secret must return service unavailable');
+assert.match(ordersApi, /if \(!siteKey\)[\s\S]*configured: false/,
+  'Turnstile config must not silently fall back to a public test site key');
 assert.match(ordersApi, /rest\/v1\/affiliate_clicks/,
   'affiliate click tracking must use the existing affiliate_clicks table');
 
