@@ -4,11 +4,14 @@ import crypto from 'node:crypto';
 process.env.SUPABASE_URL = 'https://project.supabase.co';
 process.env.SUPABASE_KEY = 'anon-key';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-key';
+process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
 
 const table = [
-  { id: 1, affiliate_id: 'moayd6941', name: 'معاذ', email: 'm@example.com', phone: '249000000000', password: 'pass1234', total_clicks: 3, total_orders: 1 },
-  { id: 2, affiliate_id: 'sara1234 ', name: 'سارة', password: ' secret ', total_clicks: 0, total_orders: 0 },
-  { id: 3, affiliate_id: 'rate1234', name: 'رائد', password: 'goodpass', total_clicks: 0, total_orders: 0 }
+  { id: 1, affiliate_id: 'moayd6941', name: 'معاذ', email: 'm@example.com', phone: '249000000000', password: 'pass1234', status: 'active', total_clicks: 3, total_orders: 1 },
+  { id: 2, affiliate_id: 'sara1234 ', name: 'سارة', password: ' secret ', status: 'active', total_clicks: 0, total_orders: 0 },
+  { id: 3, affiliate_id: 'rate1234', name: 'رائد', password: 'goodpass', status: 'active', total_clicks: 0, total_orders: 0 },
+  { id: 4, affiliate_id: 'inactive1234', name: 'Inactive', password: 'goodpass', status: 'inactive' },
+  { id: 5, affiliate_id: 'suspended1234', name: 'Suspended', password: 'goodpass', status: 'suspended' }
 ];
 
 let mode = 'ok';
@@ -94,7 +97,12 @@ function request(url, method, body, cookie) {
   }, res).then(() => res);
 }
 
-const login = (payload) => request('/api/orders?action=login_affiliate', 'POST', payload);
+const login = (payload) => {
+  const body = { ...payload };
+  if (body.__withoutTurnstile) delete body.__withoutTurnstile;
+  else if (!body.turnstileToken) body.turnstileToken = 'good-token';
+  return request('/api/orders?action=login_affiliate', 'POST', body);
+};
 const proxy = (method, endpoint, body, adminPassword, cookie) =>
   request(
     `/api/orders?endpoint=${encodeURIComponent(endpoint)}` +
@@ -112,6 +120,11 @@ let res = await login({ affiliateId: 'moayd6941', password: 'pass1234' });
 assert.equal(res.statusCode, 200, 'exact credentials must log in');
 assert.equal(res.body.success, true);
 assert.equal(res.body.affiliate.affiliate_id, 'moayd6941');
+
+res = await login({ affiliateId: 'inactive1234', password: 'goodpass' });
+assert.equal(res.statusCode, 403, 'inactive accounts must not log in even with the correct password');
+res = await login({ affiliateId: 'suspended1234', password: 'goodpass' });
+assert.equal(res.statusCode, 403, 'suspended accounts must not log in even with the correct password');
 assert.equal('password' in res.body.affiliate, false, 'the password must never be returned');
 assert.match(res.headers['Set-Cookie'] || '', /HttpOnly; Secure; SameSite=Lax/,
   'successful login must issue a signed HttpOnly session cookie');
@@ -185,10 +198,13 @@ assert.equal(res.statusCode, 403, 'a wrong admin password must not unlock sensit
 res = await proxy('GET', 'affiliate_users?select=*', null);
 assert.equal(res.statusCode, 401, 'unauthenticated reads of marketer accounts must be denied');
 
-// ── Turnstile on login ──
+// ── Turnstile on login: missing secret fails closed; valid secret requires a valid token ──
+delete process.env.TURNSTILE_SECRET_KEY;
+res = await login({ affiliateId: 'moayd6941', password: 'pass1234' });
+assert.equal(res.statusCode, 503, 'missing Turnstile secret must fail closed');
 process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
 
-res = await login({ affiliateId: 'moayd6941', password: 'pass1234' });
+res = await login({ affiliateId: 'moayd6941', password: 'pass1234', __withoutTurnstile: true });
 assert.equal(res.statusCode, 400, 'login must require a human-verification token');
 assert.match(res.body.error, /التحقق البشري/);
 
@@ -199,7 +215,7 @@ assert.match(res.body.error, /فشل التحقق البشري/);
 res = await login({ affiliateId: 'moayd6941', password: 'pass1234', turnstileToken: 'good-token' });
 assert.equal(res.statusCode, 200, 'a valid token must let the marketer in');
 
-delete process.env.TURNSTILE_SECRET_KEY;
+// Keep Turnstile configured for the remaining authenticated test requests.
 
 // ── Six wrong passwords lock the account for a while ──
 for (let attempt = 1; attempt <= 6; attempt++) {
@@ -260,8 +276,12 @@ res = await request('/api/orders?action=change_affiliate_password', 'POST', {
 assert.equal(res.statusCode, 404);
 
 // ── Registration keeps the same human verification ──
-process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
 const signup = { name: 'Test User', email: 'new@example.com', phone: '249111222333', password: 'secret123' };
+
+delete process.env.TURNSTILE_SECRET_KEY;
+res = await request('/api/orders?action=register_affiliate', 'POST', { ...signup, turnstileToken: 'good-token' });
+assert.equal(res.statusCode, 503, 'registration must fail closed when the Turnstile secret is missing');
+process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret';
 
 res = await request('/api/orders?action=register_affiliate', 'POST', { ...signup });
 assert.equal(res.statusCode, 400, 'registration must require a token');
@@ -283,10 +303,7 @@ assert.match(JSON.parse(insert.body).password, /^scrypt\$/,
 assert.equal('password' in res.body.affiliate, false, 'registration must not return password material');
 assert.match(res.headers['Set-Cookie'] || '', /HttpOnly; Secure; SameSite=Lax/,
   'registration must establish the protected session cookie');
-delete process.env.TURNSTILE_SECRET_KEY;
-
-// ── The page needs the real site key: a missing endpoint drops the widget back
-//    to Cloudflare's test key and every real login fails verification ──
+// ── Missing site-key configuration must be explicit, not silently replaced ──
 process.env.TURNSTILE_SITE_KEY = '0xREALSITEKEY';
 res = await request('/api/orders?action=get_turnstile_config', 'GET');
 assert.equal(res.statusCode, 200);
@@ -296,8 +313,8 @@ assert.equal(res.headers['Cache-Control'], 'no-store');
 
 delete process.env.TURNSTILE_SITE_KEY;
 res = await request('/api/orders?action=get_turnstile_config', 'GET');
-assert.equal(res.body.siteKey, '1x00000000000000000000AA');
-assert.equal(res.body.testKey, true, 'a missing key must be reported, not hidden');
+assert.equal(res.statusCode, 503, 'missing site key must be reported as unavailable');
+assert.equal(res.body.configured, false);
 
 console.warn = silenceWarn;
 console.log('affiliate login tests passed');
