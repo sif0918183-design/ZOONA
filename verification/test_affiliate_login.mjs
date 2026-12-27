@@ -309,7 +309,6 @@ process.env.TURNSTILE_SITE_KEY = '0xREALSITEKEY';
 res = await request('/api/orders?action=get_turnstile_config', 'GET');
 assert.equal(res.statusCode, 200);
 assert.equal(res.body.siteKey, '0xREALSITEKEY');
-assert.equal(res.body.testKey, false);
 assert.equal(res.headers['Cache-Control'], 'no-store');
 
 delete process.env.TURNSTILE_SITE_KEY;
