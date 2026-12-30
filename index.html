@@ -818,6 +818,14 @@ html, body {
 .promo-title { font-size:18px; font-weight:900; color:#222; margin-bottom:10px; line-height:1.4; }
 .promo-text { font-size:14px; color:#555; line-height:1.8; margin-bottom:18px; white-space:pre-wrap; }
 .promo-actions { display:flex; flex-direction:column; gap:10px; }
+.promo-copy { background:#fff8f8; border:1px dashed #f0b4b4; border-radius:14px; padding:12px; margin-bottom:16px; text-align:center; }
+.promo-copy-label { font-size:13px; font-weight:800; color:#b71c1c; margin-bottom:8px; }
+.promo-copy-row { display:flex; align-items:stretch; gap:8px; }
+.promo-copy-code { flex:1; display:flex; align-items:center; justify-content:center; background:#fff; border:1px solid #f0b4b4; border-radius:10px; padding:10px 12px; font-size:18px; font-weight:900; letter-spacing:2px; color:#111; font-family:'Tajawal',sans-serif; unicode-bidi:plaintext; word-break:break-all; }
+.promo-copy-btn { display:flex; align-items:center; justify-content:center; gap:6px; min-width:104px; background:var(--red-gradient); color:#fff; border:none; border-radius:10px; padding:10px 16px; font-family:var(--font); font-size:14px; font-weight:800; cursor:pointer; transition:transform .15s,background .2s; }
+.promo-copy-btn:active { transform:scale(.97); }
+.promo-copy-btn.copied { background:#1e8e3e; }
+.promo-copy-btn i { font-size:14px; }
 .promo-btn-primary { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; background:var(--red-gradient); color:#fff; border:none; text-decoration:none; padding:14px; border-radius:14px; font-family:var(--font); font-size:16px; font-weight:800; cursor:pointer; box-shadow:0 6px 16px rgba(211,47,47,.3); }
 .promo-btn-primary:active { transform:scale(.99); }
 .promo-btn-secondary { display:flex; align-items:center; justify-content:center; width:100%; background:#f1f3f5; color:#333; border:none; text-decoration:none; padding:12px; border-radius:14px; font-family:var(--font); font-size:14px; font-weight:700; cursor:pointer; }
@@ -1623,6 +1631,15 @@ html, body {
       <div class="promo-icon" id="promoIcon" style="display:none;"><i class="fas fa-bullhorn"></i></div>
       <div class="promo-title" id="promoTitle"></div>
       <div class="promo-text" id="promoText"></div>
+      <div class="promo-copy" id="promoCopy" style="display:none;">
+        <div class="promo-copy-label" id="promoCopyLabel"></div>
+        <div class="promo-copy-row">
+          <span class="promo-copy-code" id="promoCopyCode" dir="ltr"></span>
+          <button type="button" class="promo-copy-btn" id="promoCopyBtn" onclick="copyPromoCode()">
+            <i class="fas fa-copy"></i><span id="promoCopyBtnText">نسخ</span>
+          </button>
+        </div>
+      </div>
       <div class="promo-actions">
         <a class="promo-btn-primary" id="promoPrimaryBtn" style="display:none;" href="#" target="_blank" rel="noopener"></a>
         <a class="promo-btn-secondary" id="promoSecondaryBtn" style="display:none;" href="#" target="_blank" rel="noopener"></a>
@@ -3978,6 +3995,21 @@ window.addEventListener('DOMContentLoaded', recordAffiliateClick);
     // إظهار الأيقونة فقط عند عدم وجود صورة
     document.getElementById('promoIcon').style.display = msg.image_url ? 'none' : 'flex';
 
+    // زر نسخ الكود (كوبون الخصم مثلاً)
+    const copyBox = document.getElementById('promoCopy');
+    const copyCode = String(msg.copy_code || '').trim();
+    if (copyCode) {
+      document.getElementById('promoCopyLabel').textContent = msg.copy_label || 'الكود';
+      document.getElementById('promoCopyCode').textContent = copyCode;
+      const copyBtn = document.getElementById('promoCopyBtn');
+      copyBtn.classList.remove('copied');
+      copyBtn.querySelector('i').className = 'fas fa-copy';
+      document.getElementById('promoCopyBtnText').textContent = 'نسخ';
+      copyBox.style.display = 'block';
+    } else {
+      copyBox.style.display = 'none';
+    }
+
     const pBtn = document.getElementById('promoPrimaryBtn');
     if (msg.primary_text && msg.primary_url) {
       pBtn.textContent = msg.primary_text;
@@ -4005,6 +4037,72 @@ window.addEventListener('DOMContentLoaded', recordAffiliateClick);
     promoShowing = true;
     markPromoShown(msg);
   }
+
+  // ── نسخ الكود ──
+  // The Clipboard API needs HTTPS and a user gesture; the WebView and older
+  // Android builds only honour the textarea + execCommand path, so try both.
+  function writeClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text);
+    }
+    return Promise.reject(new Error('CLIPBOARD_UNAVAILABLE'));
+  }
+
+  function legacyCopy(text) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  window.copyPromoCode = function () {
+    const codeEl = document.getElementById('promoCopyCode');
+    const btn = document.getElementById('promoCopyBtn');
+    const label = document.getElementById('promoCopyBtnText');
+    const icon = btn ? btn.querySelector('i') : null;
+    const code = codeEl ? codeEl.textContent.trim() : '';
+    if (!code) return;
+
+    const done = () => {
+      if (!btn) return;
+      btn.classList.add('copied');
+      if (icon) icon.className = 'fas fa-check';
+      if (label) label.textContent = 'تم النسخ';
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => {
+        btn.classList.remove('copied');
+        if (icon) icon.className = 'fas fa-copy';
+        if (label) label.textContent = 'نسخ';
+      }, 2200);
+    };
+    const failed = () => {
+      if (label) label.textContent = 'انسخ يدوياً';
+      if (icon) icon.className = 'fas fa-hand-pointer';
+      if (codeEl) {
+        try {
+          const range = document.createRange();
+          range.selectNodeContents(codeEl);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        } catch (e) {}
+      }
+    };
+
+    writeClipboard(code).then(done).catch(() => {
+      if (legacyCopy(code)) done();
+      else failed();
+    });
+  };
 
   // ── إغلاق الرسالة ──
   window.closePromoPopup = function () {

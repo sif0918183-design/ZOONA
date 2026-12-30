@@ -103,3 +103,11 @@ WHERE NOT EXISTS (
 -- 5) التحقق
 -- =============================================
 -- SELECT id, public_id, title, is_active, repeat_policy, priority FROM promo_messages ORDER BY priority DESC;
+
+-- =============================================
+-- 5) زر النسخ داخل الرسالة (كوبون الخصم مثلاً)
+--    اسم الزر + الكود الذي يُنسخ عند الضغط عليه.
+--    آمن لإعادة التنفيذ، وعملي على الجداول القائمة.
+-- =============================================
+ALTER TABLE promo_messages ADD COLUMN IF NOT EXISTS copy_label TEXT;
+ALTER TABLE promo_messages ADD COLUMN IF NOT EXISTS copy_code  TEXT;

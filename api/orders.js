@@ -666,7 +666,10 @@ export default async function handler(req, res) {
     const sbHeaders = { 'apikey': key, 'Authorization': `Bearer ${key}` };
 
     // الحقول العامة الآمنة (لا تكشف أي بيانات حساسة)
-    const PUBLIC_FIELDS = 'public_id,title,body,image_url,primary_text,primary_url,secondary_text,secondary_url,delay_seconds,start_at,end_at,repeat_policy,priority,state_version';
+    // copy_label/copy_code live in their own ALTER TABLE (promo_messages_setup.sql),
+    // so a database that has not run it yet must not break the whole feed.
+    const PUBLIC_FIELDS_BASE = 'public_id,title,body,image_url,primary_text,primary_url,secondary_text,secondary_url,delay_seconds,start_at,end_at,repeat_policy,priority,state_version';
+    const PUBLIC_FIELDS = PUBLIC_FIELDS_BASE.replace('secondary_url,', 'secondary_url,copy_label,copy_code,');
     const REPEAT_POLICIES = ['once', '24h', '3d', '7d', 'every_visit'];
 
     const sanitizeStr = (v, max) => {
@@ -725,7 +728,18 @@ export default async function handler(req, res) {
             `&order=priority.desc,created_at.asc`;
         }
 
-        const response = await fetch(fetchUrl, { headers: sbHeaders });
+        let response = await fetch(fetchUrl, { headers: sbHeaders });
+        if (!response.ok && !isAdmin) {
+          const errText = await response.text().catch(() => '');
+          if (/copy_label|copy_code|column/i.test(errText)) {
+            console.warn('[Orders-Proxy] promo copy columns missing, retrying without them');
+            fetchUrl = fetchUrl.replace(PUBLIC_FIELDS, PUBLIC_FIELDS_BASE);
+            response = await fetch(fetchUrl, { headers: sbHeaders });
+          } else {
+            console.error('[Orders-Proxy] promo_messages fetch error:', response.status, errText);
+            return res.status(500).json({ error: 'Failed to fetch promo messages' });
+          }
+        }
         if (!response.ok) {
           const errText = await response.text().catch(() => '');
           console.error('[Orders-Proxy] promo_messages fetch error:', response.status, errText);
@@ -786,6 +800,8 @@ export default async function handler(req, res) {
         primary_url: sanitizeUrl(body.primary_url),
         secondary_text: sanitizeStr(body.secondary_text, 100),
         secondary_url: sanitizeUrl(body.secondary_url),
+        copy_label: sanitizeStr(body.copy_label, 60),
+        copy_code: sanitizeStr(body.copy_code, 120),
         delay_seconds: delay,
         start_at: toDateOrNull(body.start_at),
         end_at: toDateOrNull(body.end_at),
@@ -834,6 +850,8 @@ export default async function handler(req, res) {
       if (body.primary_url !== undefined) updates.primary_url = sanitizeUrl(body.primary_url);
       if (body.secondary_text !== undefined) updates.secondary_text = sanitizeStr(body.secondary_text, 100);
       if (body.secondary_url !== undefined) updates.secondary_url = sanitizeUrl(body.secondary_url);
+      if (body.copy_label !== undefined) updates.copy_label = sanitizeStr(body.copy_label, 60);
+      if (body.copy_code !== undefined) updates.copy_code = sanitizeStr(body.copy_code, 120);
       if (body.delay_seconds !== undefined) {
         let delay = parseInt(body.delay_seconds, 10);
         if (isNaN(delay) || delay < 0) delay = 10;

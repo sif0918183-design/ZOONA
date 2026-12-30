@@ -707,6 +707,7 @@
                                 <th>العنوان</th>
                                 <th>الحالة</th>
                                 <th>سياسة التكرار</th>
+                                <th>زر النسخ</th>
                                 <th>الأولوية</th>
                                 <th>تاريخ البداية</th>
                                 <th>تاريخ الانتهاء</th>
@@ -1069,6 +1070,22 @@
                         <input id="promoSecondaryUrl" placeholder="https://..." style="border-radius: 8px; border: 1px solid #e2e8f0; padding: 10px; width: 100%; font-family:'Tajawal';" type="text" />
                     </div>
                 </div>
+                <div style="border:1px dashed #cbd5e0; border-radius:10px; padding:12px; margin-bottom:12px; background:#f8fafc;">
+                    <div style="font-weight:700; font-size:13px; color:var(--primary-color); margin-bottom:8px;">
+                        <i class="fas fa-copy"></i> زر نسخ داخل الرسالة (اختياري)
+                    </div>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                        <div>
+                            <label style="display: block; font-weight: 600; margin-bottom: 6px; font-size: 13px;">اسم الزر</label>
+                            <input id="promoCopyLabel" maxlength="60" placeholder="كوبون الخصم" style="border-radius: 8px; border: 1px solid #e2e8f0; padding: 10px; width: 100%; font-family:'Tajawal';" type="text" />
+                        </div>
+                        <div>
+                            <label style="display: block; font-weight: 600; margin-bottom: 6px; font-size: 13px;">الكود المراد نسخه</label>
+                            <input id="promoCopyCode" maxlength="120" placeholder="D07" dir="ltr" style="border-radius: 8px; border: 1px solid #e2e8f0; padding: 10px; width: 100%; font-family:'Tajawal'; text-align:left;" type="text" />
+                        </div>
+                    </div>
+                    <p style="font-size: 0.78rem; color: #718096; margin-top: 6px;">يظهر أسفل نص الرسالة: اسم الزر + الكود + زر «نسخ». اتركه فارغاً لإخفائه.</p>
+                </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
                     <div>
                         <label style="display: block; font-weight: 600; margin-bottom: 6px; font-size: 13px;">مدة التأخير قبل الظهور (ثانية)</label>
@@ -1121,6 +1138,13 @@
                         </div>
                         <div id="promoPreviewTitle" style="font-weight:800; font-size:16px; color:#2d3748; margin-bottom:8px;">عنوان الرسالة</div>
                         <div id="promoPreviewBody" style="font-size:13px; color:#4a5568; line-height:1.7; margin-bottom:14px; white-space:pre-wrap;">نص الرسالة</div>
+                        <div id="promoPreviewCopy" style="display:none; background:#fff8f8; border:1px dashed #f0b4b4; border-radius:10px; padding:10px; margin-bottom:14px;">
+                            <div id="promoPreviewCopyLabel" style="font-size:12px; font-weight:800; color:#b71c1c; margin-bottom:6px;"></div>
+                            <div style="display:flex; gap:8px; align-items:stretch; justify-content:center;">
+                                <span id="promoPreviewCopyCode" dir="ltr" style="background:#fff; border:1px solid #f0b4b4; border-radius:8px; padding:8px 14px; font-weight:900; letter-spacing:2px; font-size:15px;"></span>
+                                <span style="background:linear-gradient(135deg,#D32F2F,#B71C1C); color:#fff; font-weight:700; padding:8px 14px; border-radius:8px; font-size:12px;"><i class="fas fa-copy"></i> نسخ</span>
+                            </div>
+                        </div>
                         <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
                             <span id="promoPreviewPrimary" style="display:none; background:linear-gradient(135deg,#D32F2F,#B71C1C); color:#fff; font-weight:700; padding:9px 18px; border-radius:10px; font-size:13px;"></span>
                             <span id="promoPreviewSecondary" style="display:none; background:#edf2f7; color:#2d3748; font-weight:700; padding:9px 18px; border-radius:10px; font-size:13px;"></span>
@@ -2781,7 +2805,7 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                 } catch (error) {
                     console.error('خطأ في تحميل الرسائل:', error);
                     document.getElementById('promosBody').innerHTML =
-                        '<tr><td colspan="7" style="text-align: center; color: #e53e3e; padding: 20px;">حدث خطأ في تحميل الرسائل</td></tr>';
+                        '<tr><td colspan="8" style="text-align: center; color: #e53e3e; padding: 20px;">حدث خطأ في تحميل الرسائل</td></tr>';
                 } finally {
                     if (loadingEl) loadingEl.style.display = 'none';
                     if (tableEl) tableEl.style.display = 'table';
@@ -2793,7 +2817,7 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                 if (!tbody) return;
 
                 if (!promos || promos.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 30px; color: #718096;">لا توجد رسائل مضافة حالياً</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 30px; color: #718096;">لا توجد رسائل مضافة حالياً</td></tr>';
                     return;
                 }
 
@@ -2811,6 +2835,12 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                             </span>
                         </td>
                         <td>${repeat}</td>
+                        <td>${promo.copy_code
+                            ? `<span style="display:inline-block; background:#fff8f8; border:1px dashed #f0b4b4; border-radius:6px; padding:2px 8px; font-size:12px; color:#b71c1c;">
+                                   ${String(promo.copy_label || 'كود').replace(/</g, '&lt;')}:
+                                   <strong dir="ltr" style="display:inline-block;">${String(promo.copy_code).replace(/</g, '&lt;')}</strong>
+                               </span>`
+                            : '<span style="color:#a0aec0;">—</span>'}</td>
                         <td><strong>${promo.priority != null ? promo.priority : 0}</strong></td>
                         <td>${promoDateLabel(promo.start_at)}</td>
                         <td>${promoDateLabel(promo.end_at)}</td>
@@ -2845,6 +2875,8 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                 document.getElementById('promoStatus').value = 'true';
                 document.getElementById('promoStartAt').value = '';
                 document.getElementById('promoEndAt').value = '';
+                document.getElementById('promoCopyLabel').value = '';
+                document.getElementById('promoCopyCode').value = '';
                 previewPromo();
                 document.getElementById('promoModal').style.display = 'flex';
             }
@@ -2868,6 +2900,8 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                 document.getElementById('promoPrimaryUrl').value = promo.primary_url || '';
                 document.getElementById('promoSecondaryText').value = promo.secondary_text || '';
                 document.getElementById('promoSecondaryUrl').value = promo.secondary_url || '';
+                document.getElementById('promoCopyLabel').value = promo.copy_label || '';
+                document.getElementById('promoCopyCode').value = promo.copy_code || '';
                 document.getElementById('promoDelay').value = promo.delay_seconds != null ? promo.delay_seconds : 10;
                 document.getElementById('promoPriority').value = promo.priority != null ? promo.priority : 0;
                 document.getElementById('promoStartAt').value = promoIsoToLocalInput(promo.start_at);
@@ -2905,6 +2939,17 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                 const sBtn = document.getElementById('promoPreviewSecondary');
                 if (sText) { sBtn.textContent = sText; sBtn.style.display = 'inline-block'; }
                 else { sBtn.style.display = 'none'; }
+
+                const copyLabel = document.getElementById('promoCopyLabel').value.trim();
+                const copyCode = document.getElementById('promoCopyCode').value.trim();
+                const copyBox = document.getElementById('promoPreviewCopy');
+                if (copyCode) {
+                    document.getElementById('promoPreviewCopyLabel').textContent = copyLabel || 'الكود';
+                    document.getElementById('promoPreviewCopyCode').textContent = copyCode;
+                    copyBox.style.display = 'block';
+                } else {
+                    copyBox.style.display = 'none';
+                }
             }
 
             async function uploadPromoImage() {
@@ -2957,6 +3002,8 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                     primary_url: document.getElementById('promoPrimaryUrl').value.trim() || null,
                     secondary_text: document.getElementById('promoSecondaryText').value.trim() || null,
                     secondary_url: document.getElementById('promoSecondaryUrl').value.trim() || null,
+                    copy_label: document.getElementById('promoCopyLabel').value.trim() || null,
+                    copy_code: document.getElementById('promoCopyCode').value.trim() || null,
                     delay_seconds: delayRaw === '' || isNaN(delayParsed) ? 10 : Math.min(Math.max(delayParsed, 0), 600),
                     priority: parseInt(document.getElementById('promoPriority').value, 10) || 0,
                     start_at: promoDateToIso(document.getElementById('promoStartAt').value),
@@ -2984,7 +3031,14 @@ ${order.location_link ? ` *موقع التوصيل: ${order.location_link}` : ''
                     loadPromos();
                 } catch (error) {
                     console.error('خطأ في حفظ الرسالة:', error);
-                    alert('❌ حدث خطأ في حفظ الرسالة');
+                    const details = String((error && (error.message || error.details || error.hint)) || '');
+                    if (/copy_label|copy_code|column/i.test(details)) {
+                        alert('❌ الأعمدة copy_label و copy_code غير موجودة في جدول promo_messages.\n\n'
+                            + 'نفّذ هذا السطر في Supabase → SQL Editor ثم أعد الحفظ:\n'
+                            + 'ALTER TABLE promo_messages ADD COLUMN IF NOT EXISTS copy_label TEXT, ADD COLUMN IF NOT EXISTS copy_code TEXT;');
+                    } else {
+                        alert('❌ حدث خطأ في حفظ الرسالة');
+                    }
                 }
             }
 

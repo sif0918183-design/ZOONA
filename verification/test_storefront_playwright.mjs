@@ -86,13 +86,17 @@ function jsonResponse(body) {
 
 const USER_ID = 'USER-TESTORDER-9F8E7D';
 
-async function newPage(browser, cartItems = [], orders = [], orderRequests = []) {
+async function newPage(browser, cartItems = [], orders = [], orderRequests = [], promoMessages = []) {
   const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
 
   await page.route('**/*', async (route) => {
     const url = route.request().url();
     if (url.startsWith('http://127.0.0.1:5000/api/orders')) {
       const parsed = new URL(url);
+      if (parsed.searchParams.get('endpoint') === 'promo_messages') {
+        return route.fulfill(jsonResponse(promoMessages));
+      }
       if (parsed.searchParams.get('action') === 'my_orders') {
         orderRequests.push(url);
         return route.fulfill(jsonResponse({ success: true, orders }));
@@ -493,6 +497,38 @@ try {
   assert.equal(await missingInvoice.locator('.retry-btn').count(), 1);
   await missingInvoice.close();
   await page.close();
+
+  // 15) A promo message with a copy button: the label and code render, and the
+  //     button puts the code on the clipboard.
+  const PROMO = {
+    public_id: 'promo-copy-1',
+    title: '🎁 كوبون خصم خاص',
+    body: 'استخدم الكود التالي عند إتمام الطلب واحصل على خصم فوري.',
+    copy_label: 'كوبون الخصم',
+    copy_code: 'D07',
+    delay_seconds: 0,
+    repeat_policy: 'every_visit',
+    priority: 10,
+    state_version: 1
+  };
+  const promoPage = await newPage(browser, [], [], [], [PROMO]);
+  await promoPage.waitForSelector('#promoOverlay.show', { timeout: 15000 });
+  assert.equal((await promoPage.locator('#promoCopyLabel').innerText()).trim(), 'كوبون الخصم');
+  assert.equal((await promoPage.locator('#promoCopyCode').innerText()).trim(), 'D07');
+  assert.equal(await promoPage.locator('#promoCopy').isVisible(), true);
+
+  await promoPage.locator('#promoCopyBtn').click();
+  await promoPage.waitForFunction(() => document.getElementById('promoCopyBtnText').textContent.includes('تم النسخ'), { timeout: 5000 });
+  const clipboard = await promoPage.evaluate(() => navigator.clipboard.readText());
+  assert.equal(clipboard, 'D07', 'the coupon code reaches the clipboard');
+  assert.ok(await promoPage.locator('#promoCopyBtn').evaluate((btn) => btn.classList.contains('copied')));
+
+  // A message without a code must not show the copy box at all.
+  const plainPromoPage = await newPage(browser, [], [], [], [{ ...PROMO, public_id: 'promo-plain-1', copy_label: null, copy_code: null }]);
+  await plainPromoPage.waitForSelector('#promoOverlay.show', { timeout: 15000 });
+  assert.equal(await plainPromoPage.locator('#promoCopy').isVisible(), false);
+  await plainPromoPage.close();
+  await promoPage.close();
 
   console.log('storefront Playwright tests passed');
 } finally {

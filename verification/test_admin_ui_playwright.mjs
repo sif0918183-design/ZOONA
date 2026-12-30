@@ -320,6 +320,70 @@ try {
   assert.equal(await directRow.locator('.order-source-badge').count(), 0, 'a direct order has no label');
   await ordersPage.close();
 
+  // A promo message can carry a copy button (coupon code) set from the panel.
+  const promoPage = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const PROMO_ROW = {
+    id: 7,
+    public_id: 'promo-7',
+    title: '🎁 كوبون خصم خاص',
+    body: 'استخدم الكود عند إتمام الطلب.',
+    copy_label: 'كوبون الخصم',
+    copy_code: 'D07',
+    delay_seconds: 10,
+    priority: 5,
+    repeat_policy: 'once',
+    is_active: true,
+    state_version: 1
+  };
+  let savedPromo = null;
+  await promoPage.route('**/*', async (route) => {
+    const url = route.request().url();
+    if (url.startsWith(`${BASE}/api/orders`)) {
+      const endpoint = decodeURIComponent(new URL(url).searchParams.get('endpoint') || '');
+      if (endpoint.startsWith('promo_messages')) {
+        if (route.request().method() === 'POST' || route.request().method() === 'PATCH') {
+          savedPromo = JSON.parse(route.request().postData() || '{}');
+          return route.fulfill(jsonResponse([{ ...PROMO_ROW, ...savedPromo }]));
+        }
+        return route.fulfill(jsonResponse([PROMO_ROW]));
+      }
+      return route.fulfill(jsonResponse([]));
+    }
+    if (url.startsWith(`${BASE}/`)) return route.continue();
+    return route.abort();
+  });
+  await promoPage.addInitScript(() => {
+    localStorage.setItem('admin_auth', JSON.stringify({
+      auth: '1',
+      password: 'test-password',
+      expiry: Date.now() + 86400000
+    }));
+  });
+  await promoPage.goto(`${BASE}/p/admin-controlm.html`, { waitUntil: 'domcontentloaded' });
+  await promoPage.evaluate(() => showTab('promos'));
+  await promoPage.waitForSelector('#promosBody tr', { timeout: 15000 });
+  const promoRow = promoPage.locator('#promosBody tr').first();
+  assert.match(await promoRow.textContent(), /كوبون الخصم/);
+  assert.match(await promoRow.textContent(), /D07/);
+
+  await promoRow.locator('button[title="تعديل"]').click();
+  await promoPage.waitForSelector('#promoModal', { state: 'visible', timeout: 10000 });
+  assert.equal(await promoPage.locator('#promoCopyLabel').inputValue(), 'كوبون الخصم');
+  assert.equal(await promoPage.locator('#promoCopyCode').inputValue(), 'D07');
+  assert.equal(await promoPage.locator('#promoPreviewCopy').isVisible(), true);
+
+  await promoPage.fill('#promoCopyLabel', 'كود الخصم');
+  await promoPage.fill('#promoCopyCode', 'D08');
+  await promoPage.evaluate(() => previewPromo());
+  assert.equal((await promoPage.locator('#promoPreviewCopyLabel').innerText()).trim(), 'كود الخصم');
+  assert.equal((await promoPage.locator('#promoPreviewCopyCode').innerText()).trim(), 'D08');
+
+  await promoPage.locator('#promoForm button[type="submit"]').click();
+  await promoPage.waitForFunction(() => document.getElementById('promoModal').style.display === 'none', { timeout: 15000 });
+  assert.equal(savedPromo.copy_label, 'كود الخصم');
+  assert.equal(savedPromo.copy_code, 'D08');
+  await promoPage.close();
+
   console.log('admin UI Playwright tests passed');
 } finally {
   if (browser) await browser.close();

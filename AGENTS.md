@@ -86,6 +86,12 @@ An AI assistant never creates an order. It prepares a basket and the customer co
 - Run `order_source_setup.sql` to add the column; set `CART_SIGNING_SECRET` in Vercel (it falls back to `SUPABASE_SERVICE_ROLE_KEY`).
 - The affiliate path is untouched: prefill never writes `affiliateId`, and the signed-token test asserts the stored affiliate is still sent to checkout.
 
+## Popup messages and ads (promo_messages)
+
+`p/admin-controlm.html` → «الرسائل المنبثقة والإعلانات» writes `promo_messages` through the `/api/orders?endpoint=promo_messages` proxy; the storefront (`index.html`) reads the same endpoint and shows one eligible message at a time. Optional `copy_label` + `copy_code` add a copy chip under the message: the admin types a label («كوبون الخصم») and a code (`D07`), the storefront renders both with a «نسخ» button that puts the code on the clipboard (`navigator.clipboard` with a `textarea`/`execCommand` fallback for the WebView) and flips to «تم النسخ» for 2.2s. Leave `copy_code` empty and the chip disappears.
+
+The two columns come from `promo_messages_setup.sql` (section 5). Until they exist, the proxy retries the feed without them so the popup keeps working; saving from the panel then shows the exact `ALTER TABLE` to run.
+
 ## Visibility for AI assistants (llms.txt, feed.json, schema)
 
 - `robots.txt` lists every major AI crawler (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, Google-Extended, Applebot-Extended, CCBot, …) with an explicit `Allow: /`. Only the two admin pages and `/p/e.html` are disallowed; `vercel.json` also sends `X-Robots-Tag: noindex, nofollow` for those three.
